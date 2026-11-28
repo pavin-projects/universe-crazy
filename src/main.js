@@ -1945,6 +1945,42 @@ function createBattlefieldBackdrop(theme, random) {
   }
 }
 
+// A giant banded planet sits under each arena so the fight reads as standing on a world, not empty space
+function addPlanetSky(group, theme, random) {
+  const canvas = document.createElement("canvas");
+  canvas.width = 512;
+  canvas.height = 256;
+  const context = canvas.getContext("2d");
+  if (!context) return;
+  const light = new THREE.Color(theme.glow);
+  const deep = new THREE.Color(theme.portal);
+  for (let y = 0; y < canvas.height; y += 1) {
+    const band = 0.5 + 0.5 * Math.sin(y * 0.11 + random() * 0.6);
+    const shade = new THREE.Color().lerpColors(deep, light, band * 0.7 + random() * 0.15).multiplyScalar(0.55 + random() * 0.25);
+    context.fillStyle = `#${shade.getHexString()}`;
+    context.fillRect(0, y, canvas.width, 1);
+  }
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+
+  // The planet's top sits just under the platform so the arena reads as standing on a world
+  const radius = 240;
+  const center = new THREE.Vector3(0, -radius - 3, 0);
+  const planet = new THREE.Mesh(
+    new THREE.SphereGeometry(radius, 64, 40),
+    new THREE.MeshBasicMaterial({ map: texture, fog: false })
+  );
+  planet.position.copy(center);
+  group.add(planet);
+
+  const atmosphere = new THREE.Mesh(
+    new THREE.SphereGeometry(radius + 10, 64, 40),
+    new THREE.MeshBasicMaterial({ color: theme.glow, transparent: true, opacity: 0.18, side: THREE.BackSide, depthWrite: false, fog: false })
+  );
+  atmosphere.position.copy(center);
+  group.add(atmosphere);
+}
+
 function createArena(index = arenaIndex) {
   fighterPreview = null;
   secretPowerUp = null;
@@ -1977,6 +2013,7 @@ function createArena(index = arenaIndex) {
   const platformPosition = getGalaxyBattlePlatformPosition(index);
   arena.position.set(platformPosition.x, platformPosition.y, platformPosition.z);
   
+  addPlanetSky(arena, theme, random);
   const realmDiscGeometry = new THREE.CylinderGeometry(1, 1, 0.6, 40);
   const realmCoreGeometry = new THREE.SphereGeometry(1, 20, 14);
   for (let index = 0; index < 7; index += 1) {
@@ -2006,7 +2043,7 @@ function createArena(index = arenaIndex) {
     [floorRadius + 0.15, planetDepth * platformScale * 0.6, floorRadius + 0.15]
   );
   planetCore.rotation.y = random() * Math.PI * 2;
-  const platform = addMesh(arena, new THREE.CylinderGeometry((floorRadius + 0.55) * platformScale, (floorRadius - 0.35) * platformScale, 0.5, 48), stone, [0, -0.25, 0]);
+  const platform = addMesh(arena, new THREE.CylinderGeometry(floorRadius + 0.55, floorRadius - 0.35, 0.5, 48), stone, [0, -0.25, 0]);
   platform.receiveShadow = true;
   addMesh(arena, new THREE.CircleGeometry(floorRadius, 48), floor, [0, 0.035, 0]).rotation.x = -Math.PI / 2;
   const planetBand = addMesh(arena, new THREE.TorusGeometry(floorRadius * 0.88, 0.085, 8, 72), trim, [0, -planetDepth * 0.58, 0]);
