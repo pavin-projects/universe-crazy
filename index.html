@@ -20,7 +20,6 @@
       </div>
     </section>
     <main class="game-ui">
-      <p class="sr-only" id="music-status" role="status" aria-live="polite"></p>
       <div class="ko-flash" id="knockout-flash" hidden aria-live="polite" aria-atomic="true">
         <span>K.O.</span>
         <small id="knockout-name"></small>
@@ -31,6 +30,7 @@
           <div class="portal-actions">
             <button class="primary-button" id="enter-portal" type="button">START <span aria-hidden="true">↗</span></button>
             <button class="secondary-button fullscreen-button" id="toggle-fullscreen" type="button">FULL SCREEN</button>
+            <button class="secondary-button" id="toggle-music" type="button" aria-pressed="true">♪ Music: On</button>
           </div>
           <p class="fullscreen-notice" id="fullscreen-notice" role="status" hidden></p>
           <p class="storage-notice" id="storage-notice" role="status" hidden>Saved unlocks are unavailable in this embedded game, but gameplay is unaffected.</p>
@@ -341,8 +341,6 @@
           <div class="admin-tools" id="admin-tools" hidden>
             <button class="primary-button" id="admin-unlock-all" type="button">🔓 Unlock All 69 Fighters</button>
             <button class="secondary-button" id="admin-boss-fight" type="button">👁 Fight Entity.exe Boss</button>
-            <button class="secondary-button" id="admin-next-track" type="button">🎵 Next Track (1/30)</button>
-            <button class="secondary-button" id="admin-toggle-music" type="button">🔊 Music: On</button>
             <button class="secondary-button" id="admin-reset-unlocks" type="button">🔒 Reset Unlocks to Starters</button>
             <div class="quality-row admin-section">
               <label><span class="fighter-type">RESOLUTION</span>

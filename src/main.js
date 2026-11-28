@@ -22,9 +22,7 @@ const storageNotice = document.querySelector("#storage-notice");
 const fullscreenButton = document.querySelector("#toggle-fullscreen");
 const fullscreenNotice = document.querySelector("#fullscreen-notice");
 document.querySelector("#retry-graphics").addEventListener("click", () => window.location.reload());
-const adminMusicToggle = document.querySelector("#admin-toggle-music");
-const adminNextTrack = document.querySelector("#admin-next-track");
-const musicStatus = document.querySelector("#music-status");
+const musicToggle = document.querySelector("#toggle-music");
 const musicScales = {
   major: [0, 2, 4, 5, 7, 9, 11, 12],
   minor: [0, 2, 3, 5, 7, 8, 10, 12],
@@ -98,9 +96,7 @@ const musicTracks = musicTrackSeeds.map(([title, bpm, root, scaleName, wave, moo
   });
   return { title, bpm, wave, mood, fighterKind, melody, chords, stepDuration: 60 / bpm / 2 };
 });
-let currentMusicScene = "title";
 let currentTrackIndex = 0;
-let musicLoopCount = 0;
 let musicEnabled = true;
 let musicContext = null;
 let musicFilter = null;
@@ -155,27 +151,25 @@ function scheduleMusicStep(step, startTime) {
 }
 
 function updateMusicButton() {
-  const track = musicTracks[currentTrackIndex];
-  if (adminMusicToggle) adminMusicToggle.textContent = `🔊 Music: ${musicEnabled ? "On" : "Off"}`;
-  if (adminNextTrack) adminNextTrack.textContent = `🎵 Track ${currentTrackIndex + 1}/30 · ${track.title}`;
+  if (!musicToggle) return;
+  musicToggle.textContent = `♪ Music: ${musicEnabled ? "On" : "Off"}`;
+  musicToggle.setAttribute("aria-pressed", String(musicEnabled));
 }
 
 function handleMusicError(error) {
   if (!(error instanceof DOMException)
     || !["NotAllowedError", "InvalidStateError"].includes(error.name)) throw error;
-  musicStatus.textContent = "Music could not start. Interact with the page to resume audio.";
+  console.warn("Music could not start. Interact with the page to resume audio.");
 }
 
 async function startMusic() {
   if (!musicEnabled) return;
   if (!window.AudioContext) {
     musicEnabled = false;
-    musicStatus.textContent = "Music is not supported by this browser.";
-    if (adminMusicToggle) {
-      adminMusicToggle.disabled = true;
-      adminMusicToggle.textContent = "Music unavailable";
+    if (musicToggle) {
+      musicToggle.disabled = true;
+      musicToggle.textContent = "Music unavailable";
     }
-    if (adminNextTrack) adminNextTrack.disabled = true;
     return;
   }
   if (!musicContext) {
@@ -195,8 +189,6 @@ async function startMusic() {
   musicMasterGain.gain.setTargetAtTime(0.58, musicContext.currentTime, 0.1);
   if (musicScheduler !== null) return;
   nextMusicStepTime = musicContext.currentTime + 0.04;
-  musicStep = 0;
-  musicLoopCount = 0;
   musicScheduler = window.setInterval(() => {
     const now = musicContext.currentTime;
     if (nextMusicStepTime < now - 0.25) nextMusicStepTime = now + 0.04;
@@ -205,64 +197,10 @@ async function startMusic() {
       const track = musicTracks[currentTrackIndex];
       scheduleMusicStep(musicStep, nextMusicStepTime);
       nextMusicStepTime += track.stepDuration;
-      musicStep += 1;
-      if (musicStep >= track.melody.length) {
-        musicStep = 0;
-        musicLoopCount += 1;
-        if (musicLoopCount >= 2) {
-          musicLoopCount = 0;
-          const desiredMood = currentMusicScene === "battle" ? "scary" : currentMusicScene === "select" ? "eerie" : "standard";
-          let nextIndex = (currentTrackIndex + 1) % musicTracks.length;
-          for (let offset = 1; offset <= musicTracks.length; offset += 1) {
-            const candidate = (currentTrackIndex + offset) % musicTracks.length;
-            if (musicTracks[candidate].mood === desiredMood) {
-              nextIndex = candidate;
-              break;
-            }
-          }
-          currentTrackIndex = nextIndex;
-          updateMusicButton();
-        }
-      }
+      musicStep = (musicStep + 1) % track.melody.length;
     }
   }, 45);
   updateMusicButton();
-  musicStatus.textContent = `Playing Track ${currentTrackIndex + 1} of 30: ${musicTracks[currentTrackIndex].title}.`;
-}
-
-function nextMusicTrack() {
-  currentTrackIndex = (currentTrackIndex + 1) % musicTracks.length;
-  musicStep = 0;
-  musicLoopCount = 0;
-  if (musicContext) nextMusicStepTime = musicContext.currentTime + 0.04;
-  updateMusicButton();
-  if (!musicEnabled) {
-    musicEnabled = true;
-    updateMusicButton();
-  }
-  startMusic().catch(handleMusicError);
-}
-
-function setMusicScene(sceneName, opponentKind = null) {
-  currentMusicScene = sceneName;
-  let matchingIndex = -1;
-  if (sceneName === "battle" && opponentKind) {
-    matchingIndex = musicTracks.findIndex((track) => track.fighterKind === opponentKind);
-  }
-  if (matchingIndex === -1) {
-    const desiredMood = sceneName === "battle" ? "scary" : sceneName === "select" ? "eerie" : "standard";
-    if (musicTracks[currentTrackIndex].mood !== desiredMood) {
-      matchingIndex = musicTracks.findIndex((track) => track.mood === desiredMood);
-    }
-  }
-  if (matchingIndex !== -1 && matchingIndex !== currentTrackIndex) {
-    currentTrackIndex = matchingIndex;
-    musicStep = 0;
-    musicLoopCount = 0;
-    if (musicContext) nextMusicStepTime = musicContext.currentTime + 0.04;
-  }
-  updateMusicButton();
-  if (musicEnabled && musicContext) startMusic().catch(handleMusicError);
 }
 
 function pauseMusic() {
@@ -276,14 +214,13 @@ function pauseMusic() {
   }
 }
 
-adminMusicToggle.addEventListener("click", () => {
+musicToggle.addEventListener("click", () => {
   musicEnabled = !musicEnabled;
   updateMusicButton();
   if (musicEnabled) {
     startMusic().catch(handleMusicError);
   } else {
     pauseMusic();
-    musicStatus.textContent = "Music muted.";
   }
 });
 updateMusicButton();
@@ -2995,7 +2932,6 @@ function startMatch(opponentOverride = null, randomizeArena = false) {
   updateHud();
   document.querySelector("#screen-reader-status").textContent =
     `The portal opens. ${fighters.map((fighter) => `${characters[fighter.kind].name} enters the arena`).join(". ")}.`;
-  setMusicScene("battle", fighters[1]?.kind || null);
   renderer.domElement.focus();
 }
 
@@ -3047,7 +2983,6 @@ function showSelection() {
   document.querySelector("#arena-strip").hidden = false;
   clearFighters();
   updateFighterPreview(selectedFighter);
-  setMusicScene("select");
 }
 
 function showPortal() {
@@ -3067,7 +3002,6 @@ function showPortal() {
   document.querySelector("#touch-controls").hidden = true;
   document.querySelector("#portal-screen").hidden = false;
   clearFighters();
-  setMusicScene("title");
 }
 
 function finishMatch(winnerIndex, reason) {
@@ -3830,8 +3764,6 @@ function respawn(fighter, index) {
       finishMatch(remaining[0].fighterIndex, "Last fighter standing.");
     } else {
       document.querySelector("#battle-status").textContent = `${characters[fighter.kind].name} is out!`;
-      const nextRival = fighters.find((item, fighterIndex) => fighterIndex > 0 && !item.eliminated);
-      if (nextRival) setMusicScene("battle", nextRival.kind);
     }
     updateHud();
     return;
@@ -5013,7 +4945,6 @@ function startExplore() {
   document.querySelector("#explore-minimap").hidden = false;
   updateControlsHint();
   renderer.domElement.focus();
-  setMusicScene("battle");
 }
 
 function clearExplore() {
@@ -5850,7 +5781,6 @@ document.querySelector("#admin-boss-fight").addEventListener("click", () => {
   adminModal.hidden = true;
   beginSecretChallenge();
 });
-document.querySelector("#admin-next-track").addEventListener("click", nextMusicTrack);
 document.querySelector("#admin-reset-unlocks").addEventListener("click", () => {
   unlockedFighters.clear();
   entityUnlocked = false;
