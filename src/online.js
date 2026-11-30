@@ -19,6 +19,9 @@ const listeners = {
 
 const NOTICE_HOLD_MS = 2500;
 
+// Empty means same origin (the dev server). Set VITE_SERVER_ORIGIN, e.g. https://my-game-server.example.com, for the static GitHub Pages build.
+const SERVER_ORIGIN = (import.meta.env.VITE_SERVER_ORIGIN || "").replace(/\/$/, "");
+
 let account = null;
 let skins = [];
 let socket = null;
@@ -56,7 +59,12 @@ function token() {
 async function api(path, options = {}) {
   const headers = { "Content-Type": "application/json" };
   if (token()) headers.Authorization = `Bearer ${token()}`;
-  const response = await fetch(path, { ...options, headers });
+  let response;
+  try {
+    response = await fetch(`${SERVER_ORIGIN}${path}`, { ...options, headers });
+  } catch {
+    throw new Error("Online server is offline. Try again later.");
+  }
   const body = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(body.error || "Something went wrong.");
   return body;
@@ -116,8 +124,10 @@ export async function chooseSkin(skinId) {
 
 function connectSocket() {
   if (socket && socket.readyState <= WebSocket.OPEN) return;
-  const protocol = location.protocol === "https:" ? "wss:" : "ws:";
-  socket = new WebSocket(`${protocol}//${location.host}/ws?token=${encodeURIComponent(token())}`);
+  const wsBase = SERVER_ORIGIN
+    ? SERVER_ORIGIN.replace(/^http/, "ws")
+    : `${location.protocol === "https:" ? "wss:" : "ws:"}//${location.host}`;
+  socket = new WebSocket(`${wsBase}/ws?token=${encodeURIComponent(token())}`);
   const connectedSocket = socket;
   connectedSocket.addEventListener("message", (event) => handleMessage(JSON.parse(event.data)));
   connectedSocket.addEventListener("close", () => {

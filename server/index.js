@@ -348,6 +348,15 @@ export async function handleHttp(req, res) {
     res.end();
     return;
   }
+  // Bearer tokens are sent in headers (no cookies), so any origin may call the API.
+  res.setHeader("Access-Control-Allow-Origin", "*");
+  res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization");
+  res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
+  if (req.method === "OPTIONS") {
+    res.writeHead(204);
+    res.end();
+    return;
+  }
   try {
     await handleApi(req, res, url);
   } catch (error) {
