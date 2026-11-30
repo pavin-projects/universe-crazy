@@ -4,6 +4,7 @@ import { skinById } from "../shared/skins.js";
 import { swordForWins } from "../shared/swords.js";
 import { segmentSphereHitTime, segmentCrossesGate } from "./collision.js";
 import { readFlightInput } from "./flight.js";
+import { explorePayout, battlePayout, upgradeCost, canUpgrade, upgradeMultipliers, sellValue, insertRanked, fastestClearBetter, addWinToTally, tallyToRanking, voxelizePixels, MAX_UPGRADE_LEVEL, VOXEL_GRID } from "./progression.js";
 
 let onlineSendTimer = 0;
 let onlineRemotes = [];
@@ -310,7 +311,7 @@ let spaceBattle;
 const backgroundShips = [];
 const backgroundShots = [];
 
-const camera = new THREE.PerspectiveCamera(42, window.innerWidth / window.innerHeight, 0.1, 500);
+const camera = new THREE.PerspectiveCamera(42, window.innerWidth / window.innerHeight, 0.1, 1200);
 camera.position.set(0, 10.8, 25.5);
 camera.lookAt(0, 1.4, 0);
 
@@ -429,7 +430,7 @@ const unlockableCharacterIds = [
   "astroduck", "cyberninja", "slimeking", "rocketpup", "magmaorb", "clockwork",
   "cosmicowl", "neonpanda", "piratebones", "cactusjack", "bubblepop", "laserbear",
   "turbosnail", "voltbunny", "goldenknight", "cheesewizard", "discoagent", "ironbeaver",
-  "starjelly", "cometkid", "spookybat", "megatoad", "galaxydragon", "omegabot"
+  "starjelly", "cometkid", "spookybat", "megatoad",   "galaxydragon", "omegabot", "polar"
 ];
 const regularCharacterIds = [...starterCharacterIds, ...unlockableCharacterIds];
 let matchTime = 180;
@@ -1402,6 +1403,21 @@ const characters = {
     specialDescription: "Pulls rivals into a high-energy rift.",
     openingLine: "Omega protocol engaged."
   },
+  polar: {
+    name: "Polar Pete",
+    tagline: "Holds the mug. Spills everything.",
+    icon: "☕",
+    rarity: "rare",
+    dropChance: 0.12,
+    palette: { primary: "#eef7ff", dark: "#2a3a52", trim: "#8fd3ff", accent: "#6b4a2b" },
+    speed: 5.4,
+    power: 1.05,
+    build: "heavy",
+    special: "spill",
+    specialName: "Coffee Spill",
+    specialDescription: "Spills a steaming coffee puddle. Anyone who steps in it slips.",
+    openingLine: "Coffee first. Then we talk."
+  },
   entity: {
     name: "Entity.exe",
     palette: { primary: "#71284e", dark: "#160c25", trim: "#ff4f8d", accent: "#b774ff" },
@@ -2169,7 +2185,37 @@ const bodyShapeByKind = {
   liz: "hourglass", cindy: "pear"
 };
 
+// Custom characters made from an uploaded image: each voxel is a coloured cube extruded two cells deep
+function createVoxelVisual(kind) {
+  const root = new THREE.Group();
+  const body = new THREE.Group();
+  root.add(body);
+  const cell = 1.9 / VOXEL_GRID;
+  const cubeGeometry = new THREE.BoxGeometry(cell * 0.96, cell * 0.96, cell * 0.96);
+  const voxelMaterials = new Map();
+  characters[kind].voxels.forEach((color, index) => {
+    if (!color) return;
+    if (!voxelMaterials.has(color)) voxelMaterials.set(color, new THREE.MeshStandardMaterial({ color, roughness: 0.45 }));
+    const material = voxelMaterials.get(color);
+    const col = index % VOXEL_GRID;
+    const row = Math.floor(index / VOXEL_GRID);
+    const x = (col - (VOXEL_GRID - 1) / 2) * cell;
+    const y = (VOXEL_GRID - row) * cell - cell / 2;
+    addMesh(body, cubeGeometry, material, [x, y, -cell / 2]);
+    addMesh(body, cubeGeometry, material, [x, y, cell / 2]);
+  });
+  root.scale.setScalar(FIGHTER_SCALE);
+  root.userData.baseScale = root.scale.clone();
+  root.userData.body = body;
+  root.userData.kind = kind;
+  root.userData.animatedLimbs = [];
+  root.userData.blinkingEyes = [];
+  root.userData.blinkOffset = Math.random() * 4.5;
+  return root;
+}
+
 function createFighterVisual(kind) {
+  if (characters[kind].voxels) return createVoxelVisual(kind);
   const palette = characters[kind].palette;
   const root = new THREE.Group();
   const body = new THREE.Group();
@@ -2364,6 +2410,22 @@ function createFighterVisual(kind) {
       spine.rotation.x = -Math.PI / 2;
     }
     addMesh(body, new THREE.OctahedronGeometry(0.21, 0), trimMat, [0, 1.52, 0.29]);
+  } else if (kind === "polar") {
+    addMesh(body, new THREE.CapsuleGeometry(0.46, 0.7, 6, 14), mainMat, [0, 1.0, 0]);
+    addMesh(body, new THREE.SphereGeometry(0.44, 18, 14), mainMat, [0, 1.85, 0.05]);
+    addMesh(body, new THREE.SphereGeometry(0.2, 12, 10), mainMat, [0, 1.72, 0.36], [1.1, 0.8, 0.9]);
+    addMesh(body, new THREE.SphereGeometry(0.07, 8, 6), darkMat, [0, 1.78, 0.56]);
+    addMesh(body, new THREE.SphereGeometry(0.16, 10, 8), mainMat, [-0.36, 2.2, -0.02]);
+    addMesh(body, new THREE.SphereGeometry(0.16, 10, 8), mainMat, [0.36, 2.2, -0.02]);
+    addRealisticEye(-0.16, 1.92, 0.36, 0.055);
+    addRealisticEye(0.16, 1.92, 0.36, 0.055);
+    const scarf = addMesh(body, new THREE.TorusGeometry(0.38, 0.06, 8, 20), trimMat, [0, 1.5, 0]);
+    scarf.rotation.x = Math.PI / 2;
+    const mugMat = material("#f7f1e6", 0.3, 0.05);
+    addMesh(body, new THREE.CylinderGeometry(0.13, 0.12, 0.22, 14), mugMat, [0.5, 1.05, 0.2]);
+    addMesh(body, new THREE.CylinderGeometry(0.12, 0.12, 0.02, 14), material("#3b1f0e", 0.2, 0.02), [0.5, 1.16, 0.2]);
+    const handle = addMesh(body, new THREE.TorusGeometry(0.06, 0.02, 6, 12), mugMat, [0.63, 1.05, 0.2]);
+    handle.rotation.y = Math.PI / 2;
   } else {
     const shape = bodyShapes[bodyShapeByKind[kind] || "standard"];
     const headMat = shape.skin ? material(shape.skin, 0.5, 0.02) : mainMat;
@@ -2711,6 +2773,7 @@ function makeFighter(kind, index, spawnIndex = index) {
 
 function clearFighters() {
   clearExplore();
+  clearCoffeeSpills();
   portalIntroActive = false;
   knockoutFlashTimer = 0;
   knockoutFlash.hidden = true;
@@ -2979,6 +3042,7 @@ function showSelection() {
   document.querySelector("#match-end").hidden = true;
   document.querySelector("#touch-controls").hidden = true;
   document.querySelector("#portal-screen").hidden = true;
+  document.querySelector("#hangar-screen").hidden = true;
   document.querySelector("#select-screen").hidden = false;
   document.querySelector("#arena-strip").hidden = false;
   clearFighters();
@@ -2996,6 +3060,7 @@ function showPortal() {
   arena.position.set(0, 0, 0);
   matchActive = false;
   document.querySelector("#select-screen").hidden = true;
+  document.querySelector("#hangar-screen").hidden = true;
   document.querySelector("#arena-strip").hidden = true;
   document.querySelector("#battle-hud").hidden = true;
   document.querySelector("#match-end").hidden = true;
@@ -3041,9 +3106,11 @@ function finishMatch(winnerIndex, reason) {
   document.querySelector("#winner-message").textContent = winner
     ? `${characters[winner.kind].name} takes the arena. ${reason}${unlockMessage}`
     : reason;
-  document.querySelector("#match-end").hidden = false;
   if (battleMode === "online") reportOnlineResult(winner === fighters[0]);
   document.querySelector("#screen-reader-status").textContent = document.querySelector("#winner-message").textContent;
+  if (!secretChallengeActive) rewardBattle(winner === fighters[0]);
+  if (winner && winner !== fighters[0] && !secretChallengeActive) playDeathCutscene(openHangar);
+  else document.querySelector("#match-end").hidden = false;
 }
 
 function createProjectileVisual({ color, emissive, radius, shape, hazard }, position) {
@@ -3338,7 +3405,49 @@ function spawnJellySplash(fighter, color, damage, force) {
   applyAreaAbility(fighter, { radius: 4.5, damage, force, color });
 }
 
+const coffeeSpills = [];
+const coffeeSpillLimit = 8;
+const coffeeSpillLife = 10;
+const coffeeSlipRadius = 0.95;
+
+function spawnCoffeeSpill(fighter) {
+  if (coffeeSpills.length >= coffeeSpillLimit) removeCoffeeSpill(coffeeSpills[0]);
+  const material = new THREE.MeshStandardMaterial({ color: "#4a2a14", roughness: 0.08, metalness: 0.25, transparent: true, opacity: 0.9 });
+  const mesh = addMesh(arena, new THREE.CircleGeometry(coffeeSlipRadius, 24), material, [fighter.x, 0.03, fighter.z]);
+  mesh.rotation.x = -Math.PI / 2;
+  coffeeSpills.push({ mesh, material, x: fighter.x, z: fighter.z, life: coffeeSpillLife });
+}
+
+function removeCoffeeSpill(spill) {
+  arena.remove(spill.mesh);
+  spill.mesh.geometry.dispose();
+  spill.material.dispose();
+  coffeeSpills.splice(coffeeSpills.indexOf(spill), 1);
+}
+
+function clearCoffeeSpills() {
+  while (coffeeSpills.length) removeCoffeeSpill(coffeeSpills[0]);
+}
+
+function updateCoffeeSpills(delta) {
+  for (const spill of [...coffeeSpills]) {
+    spill.life -= delta;
+    if (spill.life <= 0) {
+      removeCoffeeSpill(spill);
+      continue;
+    }
+    spill.material.opacity = Math.min(0.9, spill.life);
+    for (const fighter of fighters) {
+      if (fighter.eliminated || !fighter.grounded) continue;
+      if (Math.hypot(fighter.x - spill.x, fighter.z - spill.z) < coffeeSlipRadius) {
+        fighter.slipTimer = Math.max(fighter.slipTimer, 0.9);
+      }
+    }
+  }
+}
+
 const uniqueSpecialMechanics = {
+  polar: (f) => spawnCoffeeSpill(f),
   bumble: (f) => launchProjectile(f, { color: "#ffe36f", emissive: "#ff9d35", speed: 15, damage: 10, force: 4.8 }),
   robot: (f, b, p) => {
     f.vx = f.facing * 14.5;
@@ -4087,14 +4196,6 @@ function updateFighter(fighter, index, delta, elapsed) {
     fighter.grounded = true;
   }
 
-  if (edgeDistance > floorRadius * 0.88) {
-    const pushStrength = (edgeDistance - floorRadius * 0.88) * 2.4;
-    if (edgeDistance > 0.1) {
-      fighter.vx -= (fighter.x / edgeDistance) * pushStrength;
-      fighter.vz -= (fighter.z / edgeDistance) * pushStrength;
-    }
-  }
-
   // Fighter-to-fighter solid body separation hitbox
   for (const other of fighters) {
     if (other === fighter || other.eliminated || other.respawn > 0 || other.portalEntry > 0) continue;
@@ -4730,7 +4831,7 @@ function createExploreWorld() {
   for (let index = 0; index < 14; index += 1) {
     const radius = index === 0 ? 6 : 3.4 + (index % 3) * 1.1;
     const angle = index * 0.9;
-    const ring = 28 + (index % 3) * 7;
+    const ring = (28 + (index % 3) * 7) * EXPLORE_GALAXY_SCALE;
     const center = index === 0
       ? new THREE.Vector3(0, -radius, 0)
       : new THREE.Vector3(Math.cos(angle) * ring, 4 + index * 5.4, Math.sin(angle) * ring);
@@ -4752,7 +4853,7 @@ function createExploreWorld() {
       group,
       new THREE.SphereGeometry(radius, 24, 16),
       material(planetColors[index % planetColors.length], 0.7, 0.05, { emissive: planetColors[index % planetColors.length], emissiveIntensity: 0.08 }),
-      [(Math.random() - 0.5) * 520, (Math.random() - 0.5) * 220, -120 - Math.random() * 300]
+      [(Math.random() - 0.5) * 520 * EXPLORE_GALAXY_SCALE, (Math.random() - 0.5) * 220 * EXPLORE_GALAXY_SCALE, (-120 - Math.random() * 300) * EXPLORE_GALAXY_SCALE]
     );
   }
 
@@ -4778,7 +4879,7 @@ function createExploreWorld() {
 
   for (let index = 0; index < 12; index += 1) {
     const angle = index * 2.4;
-    const distance = 80 + (index % 4) * 38;
+    const distance = (80 + (index % 4) * 38) * EXPLORE_GALAXY_SCALE;
     const radius = 4 + (index % 3) * 2;
     const center = new THREE.Vector3(Math.cos(angle) * distance, -20 + (index % 6) * 20, Math.sin(angle) * distance);
     const color = planetPalette[index % planetPalette.length];
@@ -4791,7 +4892,7 @@ function createExploreWorld() {
   const items = [];
   for (let index = 0; index < EXPLORE_ITEM_COUNT; index += 1) {
     const angle = index * 0.9 + 0.4;
-    const radius = 30 + (index % 3) * 10;
+    const radius = (30 + (index % 3) * 10) * EXPLORE_GALAXY_SCALE;
     const position = new THREE.Vector3(Math.cos(angle) * radius, 4 + (index % 4) * 5, Math.sin(angle) * radius);
     const mesh = addMesh(group, itemGeometry, itemMat, position.toArray());
     items.push({ mesh, base: position, taken: false });
@@ -5041,6 +5142,7 @@ function updateExploreObserverShips(world, delta) {
 
 function endExplore(won) {
   explore.over = true;
+  rewardExplore(won);
   clearInputState();
   document.querySelector("#battle-status").textContent = won ? "ENTITY.EXE DELETED" : "HULL FAILURE";
   document.querySelector("#match-end-status").textContent = "EXPLORE COMPLETE";
@@ -5049,9 +5151,12 @@ function endExplore(won) {
     ? `You deleted Entity.exe after ${Math.floor(explore.time)}s and ${explore.kills} rival kills.`
     : `Your ship was destroyed after ${Math.floor(explore.time)}s with ${explore.kills} rival kills. Try again and survive longer.`;
   document.querySelector("#touch-controls").hidden = true;
-  document.querySelector("#return-through-portal").hidden = true;
-  document.querySelector("#match-end").hidden = false;
-  document.querySelector("#screen-reader-status").textContent = document.querySelector("#winner-message").textContent;
+  if (won) {
+    document.querySelector("#match-end").hidden = false;
+    document.querySelector("#screen-reader-status").textContent = document.querySelector("#winner-message").textContent;
+  } else {
+    playDeathCutscene(openHangar);
+  }
 }
 
 function spawnExploreBolt(world, origin, direction, owner, shooter = null) {
@@ -5082,7 +5187,8 @@ function resolveExplorePlanets(world) {
 
 const EXPLORE_PLANET_CLEARANCE = 2.2;
 
-const EXPLORE_BOUNDS = 260;
+const EXPLORE_GALAXY_SCALE = 1.8;
+const EXPLORE_BOUNDS = 260 * EXPLORE_GALAXY_SCALE;
 
 function resolveExploreBounds(world) {
   const limits = { x: [-EXPLORE_BOUNDS, EXPLORE_BOUNDS], y: [-100, 180], z: [-EXPLORE_BOUNDS, EXPLORE_BOUNDS] };
@@ -5530,6 +5636,7 @@ function frame(timestamp = 0) {
     for (let index = 0; index < fighters.length; index += 1) {
       updateFighter(fighters[index], index, delta, elapsed);
     }
+    updateCoffeeSpills(delta);
     if (battleMode === "online" && fighters[0]) {
       onlineSendTimer -= delta;
       if (onlineSendTimer <= 0) {
@@ -5712,7 +5819,7 @@ function registerCustomFighter(entry) {
     icon: base.icon || "✦",
     tagline: `Custom · ${entry.build} build`,
     rarity: "custom",
-    dropChance: 0,
+    voxels: entry.voxels || null,
     custom: true
   };
   bodyShapeByKind[kind] = entry.shape;
@@ -5822,6 +5929,34 @@ fillSelect(
     .map((kind) => [kind, `${characters[kind].specialName} (${characters[kind].name})`])
 );
 
+let pendingCustomVoxels = null;
+const customImageInput = document.querySelector("#custom-image");
+const customImageSize = 96;
+
+customImageInput.addEventListener("change", async () => {
+  const status = document.querySelector("#custom-status");
+  const file = customImageInput.files[0];
+  pendingCustomVoxels = null;
+  if (!file) return;
+  try {
+    const bitmap = await createImageBitmap(file);
+    const canvas = document.createElement("canvas");
+    canvas.width = customImageSize;
+    canvas.height = customImageSize;
+    const context = canvas.getContext("2d", { willReadFrequently: true });
+    const fit = Math.min(customImageSize / bitmap.width, customImageSize / bitmap.height);
+    const drawWidth = bitmap.width * fit;
+    const drawHeight = bitmap.height * fit;
+    context.drawImage(bitmap, (customImageSize - drawWidth) / 2, (customImageSize - drawHeight) / 2, drawWidth, drawHeight);
+    bitmap.close?.();
+    pendingCustomVoxels = voxelizePixels(context.getImageData(0, 0, customImageSize, customImageSize).data, customImageSize, customImageSize);
+    status.textContent = "Image ready. It becomes your character's 3D body when you create them.";
+  } catch {
+    customImageInput.value = "";
+    status.textContent = "Couldn't read that image. Try a PNG or JPG.";
+  }
+});
+
 document.querySelector("#custom-form").addEventListener("submit", (event) => {
   event.preventDefault();
   const status = document.querySelector("#custom-status");
@@ -5841,7 +5976,8 @@ document.querySelector("#custom-form").addEventListener("submit", (event) => {
     ability: document.querySelector("#custom-ability").value,
     primary: document.querySelector("#custom-primary").value,
     trim: document.querySelector("#custom-trim").value,
-    build: document.querySelector("#custom-build").value
+    build: document.querySelector("#custom-build").value,
+    voxels: pendingCustomVoxels
   };
   customFighters.push(entry);
   saveCustomFighters();
@@ -5849,8 +5985,219 @@ document.querySelector("#custom-form").addEventListener("submit", (event) => {
   bindFighterCard(document.querySelector(`[data-fighter="${kind}"]`));
   refreshUnlockUI();
   document.querySelector("#custom-name").value = "";
+  pendingCustomVoxels = null;
+  customImageInput.value = "";
   status.textContent = `✓ ${name} created. Find them in the fighter grid.`;
 });
+
+const hangarStorageKey = "universeCrazyHangar";
+const leaderboardStorageKey = "universeCrazyLeaderboard";
+const deathCutsceneMs = 4200;
+const deathCutsceneSkipMs = 1200;
+
+function readJsonStorage(key, fallback) {
+  try {
+    const parsed = JSON.parse(window.localStorage.getItem(key) || "null");
+    return parsed && typeof parsed === "object" ? { ...fallback, ...parsed } : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+function writeJsonStorage(key, value) {
+  try {
+    window.localStorage.setItem(key, JSON.stringify(value));
+  } catch (error) {
+    if (!(error instanceof DOMException) || error.name !== "SecurityError") throw error;
+  }
+}
+
+let hangar = readJsonStorage(hangarStorageKey, { coins: 0, levels: {} });
+let leaderboard = readJsonStorage(leaderboardStorageKey, { clears: [], wins: {} });
+const baseCharacterStats = new Map();
+
+function saveHangar() {
+  writeJsonStorage(hangarStorageKey, hangar);
+}
+
+function saveLeaderboard() {
+  writeJsonStorage(leaderboardStorageKey, leaderboard);
+}
+
+function pilotName() {
+  return characters[selectedFighter]?.name || "Pilot";
+}
+
+// Upgrades scale stats from each character's original values, so repeated upgrades never compound
+function applyHangarUpgrades() {
+  for (const kind of Object.keys(characters)) {
+    if (!baseCharacterStats.has(kind)) {
+      baseCharacterStats.set(kind, { speed: characters[kind].speed, power: characters[kind].power });
+    }
+    const base = baseCharacterStats.get(kind);
+    const multipliers = upgradeMultipliers(hangar.levels[kind] || 0);
+    characters[kind].speed = base.speed * multipliers.speed;
+    characters[kind].power = base.power * multipliers.power;
+  }
+}
+
+function rewardExplore(won) {
+  hangar.coins += explorePayout({ won, kills: explore.kills });
+  saveHangar();
+  if (won) {
+    leaderboard.clears = insertRanked(leaderboard.clears, { name: pilotName(), seconds: explore.time, kills: explore.kills }, fastestClearBetter);
+    saveLeaderboard();
+  }
+}
+
+function rewardBattle(won) {
+  hangar.coins += battlePayout(won);
+  saveHangar();
+  if (won) {
+    leaderboard.wins = addWinToTally(leaderboard.wins, pilotName());
+    saveLeaderboard();
+  }
+}
+
+function playDeathCutscene(onDone) {
+  const overlay = document.querySelector("#death-cutscene");
+  const hint = document.querySelector("#death-hint");
+  const startedAt = performance.now();
+  let finished = false;
+  const finish = () => {
+    if (finished) return;
+    finished = true;
+    window.clearTimeout(timer);
+    overlay.removeEventListener("click", skip);
+    overlay.hidden = true;
+    onDone();
+  };
+  const skip = () => {
+    if (performance.now() - startedAt >= deathCutsceneSkipMs) finish();
+  };
+  const timer = window.setTimeout(finish, deathCutsceneMs);
+  hint.textContent = "Click to skip";
+  clearInputState();
+  overlay.addEventListener("click", skip);
+  overlay.hidden = false;
+}
+
+function updateCoinLabels() {
+  document.querySelector("#hangar-coin-label").textContent = String(hangar.coins);
+  document.querySelector("#hangar-coins").textContent = `${hangar.coins} coins`;
+}
+
+const hangarPilot = document.querySelector("#hangar-pilot");
+const hangarStatus = document.querySelector("#hangar-status");
+const hangarUpgradeButton = document.querySelector("#hangar-upgrade");
+const hangarSellButton = document.querySelector("#hangar-sell");
+
+function renderHangarPilot() {
+  updateCoinLabels();
+  const kind = hangarPilot.value;
+  const info = characters[kind];
+  if (!info) return;
+  const level = hangar.levels[kind] || 0;
+  const multipliers = upgradeMultipliers(level);
+  document.querySelector("#hangar-info").textContent =
+    `${info.name} · Level ${level}/${MAX_UPGRADE_LEVEL} · Power ×${multipliers.power.toFixed(2)} · Speed ×${multipliers.speed.toFixed(2)}`;
+  const cost = upgradeCost(level);
+  hangarUpgradeButton.textContent = canUpgrade(level) ? `Upgrade · ${cost} coins` : "Max level";
+  hangarUpgradeButton.disabled = !canUpgrade(level) || hangar.coins < cost;
+  hangarSellButton.textContent = `Sell · ${sellValue(level)} coins`;
+  hangarSellButton.disabled = !info.custom;
+}
+
+function refreshHangar() {
+  const current = hangarPilot.value;
+  const kinds = regularCharacterIds.filter((kind) => characters[kind] && isFighterUnlocked(kind));
+  fillSelect(hangarPilot, kinds.map((kind) => [kind, characters[kind].name]));
+  hangarPilot.value = kinds.includes(current) ? current : kinds.includes(selectedFighter) ? selectedFighter : kinds[0];
+  renderHangarPilot();
+}
+
+function fillRankList(list, lines, emptyText) {
+  const items = lines.length ? lines : [emptyText];
+  list.replaceChildren(...items.map((text) => {
+    const item = document.createElement("li");
+    item.textContent = text;
+    return item;
+  }));
+}
+
+function renderLeaderboard() {
+  fillRankList(
+    document.querySelector("#leaderboard-clears"),
+    leaderboard.clears.map((entry) => `${entry.name} · ${entry.seconds.toFixed(1)}s · ${entry.kills} kills`),
+    "No Entity.exe clears yet."
+  );
+  fillRankList(
+    document.querySelector("#leaderboard-wins"),
+    tallyToRanking(leaderboard.wins).map((entry) => `${entry.name} · ${entry.wins} wins`),
+    "No battle wins yet."
+  );
+}
+
+function openHangar() {
+  showPortal();
+  document.querySelector("#portal-screen").hidden = true;
+  document.querySelector("#hangar-screen").hidden = false;
+  hangarStatus.textContent = "";
+  refreshHangar();
+  renderLeaderboard();
+}
+
+function sellCustomPilot(kind) {
+  const info = characters[kind];
+  if (!info?.custom) return;
+  hangar.coins += sellValue(hangar.levels[kind] || 0);
+  delete hangar.levels[kind];
+  saveHangar();
+  customFighters = customFighters.filter((entry) => `custom-${entry.id}` !== kind);
+  saveCustomFighters();
+  unlockedFighters.delete(kind);
+  saveUnlockedFighters();
+  regularCharacterIds.splice(regularCharacterIds.indexOf(kind), 1);
+  delete characters[kind];
+  delete bodyShapeByKind[kind];
+  delete uniqueSpecialMechanics[kind];
+  baseCharacterStats.delete(kind);
+  document.querySelector(`[data-fighter="${kind}"]`)?.remove();
+  if (selectedFighter === kind) document.querySelector('[data-fighter="bumble"]')?.click();
+  refreshUnlockUI();
+}
+
+hangarPilot.addEventListener("change", renderHangarPilot);
+hangarUpgradeButton.addEventListener("click", () => {
+  const kind = hangarPilot.value;
+  const level = hangar.levels[kind] || 0;
+  const cost = upgradeCost(level);
+  if (!canUpgrade(level)) return;
+  if (hangar.coins < cost) {
+    hangarStatus.textContent = `Need ${cost} coins. You have ${hangar.coins}.`;
+    return;
+  }
+  hangar.coins -= cost;
+  hangar.levels[kind] = level + 1;
+  saveHangar();
+  applyHangarUpgrades();
+  hangarStatus.textContent = `${characters[kind].name} reached level ${level + 1}.`;
+  renderHangarPilot();
+});
+hangarSellButton.addEventListener("click", () => {
+  const kind = hangarPilot.value;
+  if (!characters[kind]?.custom) return;
+  if (!window.confirm(`Sell ${characters[kind].name} for ${sellValue(hangar.levels[kind] || 0)} coins?`)) return;
+  const name = characters[kind].name;
+  sellCustomPilot(kind);
+  hangarStatus.textContent = `Sold ${name}.`;
+  refreshHangar();
+});
+document.querySelector("#open-hangar").addEventListener("click", openHangar);
+document.querySelector("#hangar-back").addEventListener("click", showPortal);
+document.querySelector("#hangar-fly").addEventListener("click", showSelection);
+applyHangarUpgrades();
+updateCoinLabels();
 
 document.querySelector("#enter-portal").addEventListener("click", () => {
   showSelection();
