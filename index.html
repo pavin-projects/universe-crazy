@@ -308,9 +308,20 @@
           <h2 id="account-title">Online Play</h2>
           <div id="account-signed-out">
             <div class="auth-tabs">
+              <button class="secondary-button" id="auth-tab-guest" type="button">Guest</button>
               <button class="secondary-button" id="auth-tab-login" type="button">Log in</button>
               <button class="secondary-button" id="auth-tab-signup" type="button">Sign up</button>
             </div>
+            <form class="auth-form" id="guest-form" autocomplete="off" hidden>
+              <p class="account-record" id="guest-line" hidden></p>
+              <div class="auth-field">
+                <label for="guest-username">Choose a username (3–16 letters, digits or _)</label>
+                <input id="guest-username" type="text" autocomplete="off" maxlength="16" required>
+              </div>
+              <p class="account-record">Guest names are saved only on this device. No password or server account is needed.</p>
+              <button class="primary-button" type="submit">Play as guest</button>
+              <button class="secondary-button" id="guest-forget" type="button" hidden>Forget this guest name</button>
+            </form>
             <form class="auth-form" id="login-form" autocomplete="on">
               <div class="auth-field" id="login-user-row">
                 <label for="login-username">Username</label>

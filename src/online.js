@@ -3,6 +3,8 @@ import { swordForWins, nextSwordTier } from "../shared/swords.js";
 
 const TOKEN_KEY = "universeCrazyToken";
 const LAST_USER_KEY = "universeCrazyLastUser";
+const GUEST_KEY = "universeCrazyGuest";
+const USERNAME_PATTERN = /^[A-Za-z0-9_]{3,16}$/;
 
 const listeners = {
   onAccountChanged: () => {},
@@ -23,6 +25,7 @@ const NOTICE_HOLD_MS = 2500;
 const SERVER_ORIGIN = (import.meta.env.VITE_SERVER_ORIGIN || "").replace(/\/$/, "");
 
 let account = null;
+let guest = loadGuest();
 let skins = [];
 let socket = null;
 let lobby = null;
@@ -38,6 +41,30 @@ export function setOnlineListeners(next) {
 
 export function currentAccount() {
   return account;
+}
+
+// A guest name lives only in this device's localStorage; it never reaches the server.
+export function currentGuest() {
+  return guest;
+}
+
+function loadGuest() {
+  const name = localStorage.getItem(GUEST_KEY);
+  return name && USERNAME_PATTERN.test(name) ? name : null;
+}
+
+export function playAsGuest(username) {
+  const name = String(username || "").trim();
+  if (!USERNAME_PATTERN.test(name)) throw new Error("Guest names are 3-16 letters, digits or underscores.");
+  localStorage.setItem(GUEST_KEY, name);
+  guest = name;
+  renderAccount();
+}
+
+export function forgetGuest() {
+  localStorage.removeItem(GUEST_KEY);
+  guest = null;
+  renderAccount();
 }
 
 export function isSignedIn() {
@@ -295,7 +322,10 @@ function renderAccount() {
   els.signedOut.hidden = signedIn;
   els.signedIn.hidden = !signedIn;
   els.openButton.classList.toggle("is-signed-in", signedIn);
-  els.openButton.title = signedIn ? `Signed in as ${account.username}` : "Sign up or log in";
+  els.openButton.title = signedIn ? `Signed in as ${account.username}` : guest ? `Guest: ${guest}` : "Guest, log in or sign up";
+  els.guestLine.hidden = !guest || signedIn;
+  els.guestLine.textContent = guest ? `Playing as guest ${guest} on this device.` : "";
+  els.guestForget.hidden = !guest;
   if (!signedIn) return;
   els.welcome.textContent = `Signed in as ${account.username}`;
   els.record.textContent = `${account.wins} wins · ${account.matches} online matches`;
@@ -318,12 +348,18 @@ function renderAccount() {
 
 function showAuthMode(mode) {
   const isSignup = mode === "signup";
+  const isGuest = mode === "guest";
+  els.guestForm.hidden = !isGuest;
   els.signupForm.hidden = !isSignup;
-  els.loginForm.hidden = isSignup;
+  els.loginForm.hidden = isGuest || isSignup;
+  els.tabGuest.classList.toggle("is-active", isGuest);
   els.tabSignup.classList.toggle("is-active", isSignup);
-  els.tabLogin.classList.toggle("is-active", !isSignup);
+  els.tabLogin.classList.toggle("is-active", mode === "login");
   setAccountStatus("");
-  if (!isSignup) {
+  if (isGuest) {
+    els.guestUser.value = guest || "";
+    els.guestUser.focus();
+  } else if (!isSignup) {
     const remembered = localStorage.getItem(LAST_USER_KEY) || "";
     els.loginUser.value = remembered;
     els.loginUserRow.hidden = Boolean(remembered);
@@ -357,7 +393,7 @@ function bindForm(form, handler) {
       await handler();
       setAccountStatus("");
       form.reset();
-      if (account) closeAccountModal();
+      if (account || guest) closeAccountModal();
     } catch (error) {
       setAccountStatus(error.message);
     } finally {
@@ -385,8 +421,13 @@ export function initOnlineUi() {
     closeButton: document.querySelector("#close-account"),
     signedOut: document.querySelector("#account-signed-out"),
     signedIn: document.querySelector("#account-signed-in"),
+    tabGuest: document.querySelector("#auth-tab-guest"),
     tabSignup: document.querySelector("#auth-tab-signup"),
     tabLogin: document.querySelector("#auth-tab-login"),
+    guestForm: document.querySelector("#guest-form"),
+    guestUser: document.querySelector("#guest-username"),
+    guestLine: document.querySelector("#guest-line"),
+    guestForget: document.querySelector("#guest-forget"),
     signupForm: document.querySelector("#signup-form"),
     signupUser: document.querySelector("#signup-username"),
     signupPassword: document.querySelector("#signup-password"),
@@ -418,8 +459,13 @@ export function initOnlineUi() {
     }
   });
   els.closeButton.addEventListener("click", closeAccountModal);
+  els.tabGuest.addEventListener("click", () => showAuthMode("guest"));
   els.tabSignup.addEventListener("click", () => showAuthMode("signup"));
   els.tabLogin.addEventListener("click", () => showAuthMode("login"));
+  els.guestForget.addEventListener("click", () => {
+    forgetGuest();
+    showAuthMode("guest");
+  });
   els.lobbyJoin.addEventListener("click", () => joinOpenLobby());
   els.lobbyStart.addEventListener("click", () => startLobby());
   els.lobbyLeave.addEventListener("click", () => leaveLobbyNotice());
@@ -433,6 +479,10 @@ export function initOnlineUi() {
     }
   });
 
+  bindForm(els.guestForm, async () => {
+    playAsGuest(els.guestUser.value.trim());
+    setAccountStatus(`Playing as ${guest}.`);
+  });
   bindForm(els.signupForm, () =>
     signUp(els.signupUser.value.trim(), els.signupPassword.value, els.signupConfirm.value)
   );
