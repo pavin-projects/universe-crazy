@@ -8,7 +8,7 @@ const dataDir = join(here, "data");
 const dataFile = join(dataDir, "accounts.json");
 
 const USERNAME_PATTERN = /^[A-Za-z0-9_]{3,16}$/;
-const MIN_PASSWORD_LENGTH = 8;
+const MIN_PASSWORD_LENGTH = 3;
 
 let accounts = load();
 
