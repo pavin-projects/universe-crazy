@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { setOnlineListeners, initOnlineUi, restoreSession, isSignedIn, currentAccount, currentSkinId, hostOrJoinMatch, leaveMatch, sendOnlineState, sendOnlineHit, sendOnlineProjectile, reportOnlineResult, openAccountFor } from "./online.js";
+import { setOnlineListeners, initOnlineUi, restoreSession, isSignedIn, currentAccount, currentSkinId, hostOrJoinMatch, leaveMatch, sendOnlineState, sendOnlineHit, sendOnlineProjectile, reportOnlineResult, openAccountFor, fetchOnlineLeaderboard } from "./online.js";
 import { skinById } from "../shared/skins.js";
 import { swordForWins } from "../shared/swords.js";
 import { segmentSphereHitTime, segmentCrossesGate } from "./collision.js";
@@ -6136,6 +6136,15 @@ function renderLeaderboard() {
     tallyToRanking(leaderboard.wins).map((entry) => `${entry.name} · ${entry.wins} wins`),
     "No battle wins yet."
   );
+  const onlineList = document.querySelector("#leaderboard-online");
+  fillRankList(onlineList, ["Loading…"], "Loading…");
+  fetchOnlineLeaderboard().then((entries) => {
+    fillRankList(
+      onlineList,
+      entries.map((entry) => `${entry.username} · ${entry.wins} wins · ${entry.matches} matches`),
+      "No online battle wins yet, or the server is offline."
+    );
+  });
 }
 
 function openHangar() {

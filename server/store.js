@@ -48,6 +48,15 @@ export function publicAccount(account) {
   };
 }
 
+// Highest battle-win totals first; ties fall back to alphabetical username
+export function topAccountsByWins(limit = 50) {
+  return [...accounts.values()]
+    .filter((account) => account.wins > 0)
+    .sort((a, b) => b.wins - a.wins || a.username.localeCompare(b.username))
+    .slice(0, limit)
+    .map((account, index) => ({ rank: index + 1, username: account.username, wins: account.wins, matches: account.matches }));
+}
+
 export function createAccount(username, password) {
   const key = username.toLowerCase();
   if (accounts.has(key)) return { error: "That username is already taken." };

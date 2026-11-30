@@ -10,6 +10,7 @@ import {
   publicAccount,
   recordResult,
   setSkin,
+  topAccountsByWins,
   validateSignup
 } from "./store.js";
 
@@ -76,6 +77,10 @@ async function handleApi(req, res, url) {
     const account = sessionAccount(req);
     if (!account) return sendJson(res, 401, { error: "Not signed in." });
     return sendJson(res, 200, { account: publicAccount(account), skins: unlockedSkins(account.wins) });
+  }
+
+  if (req.method === "GET" && url.pathname === "/api/leaderboard") {
+    return sendJson(res, 200, { entries: topAccountsByWins(50) });
   }
 
   if (req.method === "POST" && url.pathname === "/api/signup") {

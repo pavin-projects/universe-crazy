@@ -122,6 +122,16 @@ export async function chooseSkin(skinId) {
   setAccount(body.account);
 }
 
+// Ranked online battle-win totals, highest first. Resolves to [] if the server is offline.
+export async function fetchOnlineLeaderboard() {
+  try {
+    const body = await api("/api/leaderboard");
+    return body.entries || [];
+  } catch {
+    return [];
+  }
+}
+
 function connectSocket() {
   if (socket && socket.readyState <= WebSocket.OPEN) return;
   const wsBase = SERVER_ORIGIN
