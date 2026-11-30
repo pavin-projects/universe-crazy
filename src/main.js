@@ -1638,7 +1638,7 @@ function createUniverseBackdrop() {
     const j = Math.floor(Math.random() * (i + 1));
     [cells[i], cells[j]] = [cells[j], cells[i]];
   }
-  const placed = cells.slice(0, 40).map(({ u, v }) => {
+  const placed = cells.slice(0, 8).map(({ u, v }) => {
     const depth = 18 + Math.random() * 16;
     const radius = depth * (0.035 + Math.random() * 0.012);
     const center = titleCamPos.clone()
@@ -4847,7 +4847,7 @@ function createExploreWorld() {
   }
 
   const planetColors = ["#ff8fb1", "#7fd8ff", "#ffd166", "#b8a2ff", "#72e0a2"];
-  for (let index = 0; index < 14; index += 1) {
+  for (let index = 0; index < 6; index += 1) {
     const radius = 12 + Math.random() * 30;
     addMesh(
       group,
