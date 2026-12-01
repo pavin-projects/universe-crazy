@@ -136,7 +136,15 @@ function storeSession(body) {
   localStorage.setItem(TOKEN_KEY, body.token);
   localStorage.setItem(LAST_USER_KEY, body.account.username);
   setAccount(body.account);
+  // A socket opened with a guest token would keep that identity, so reconnect with the new account's token
+  resetSocket();
   connectSocket();
+}
+
+function resetSocket() {
+  if (socket) socket.close();
+  socket = null;
+  lobby = null;
 }
 
 export async function restoreSession() {
@@ -280,12 +288,21 @@ export function hostOrJoinMatch(kind) {
       showNotice(error.message, NOTICE_HOLD_MS);
       return false;
     }
-    if (!socket || socket.readyState !== WebSocket.OPEN) connectSocket();
-    if (socket.readyState !== WebSocket.OPEN) showNotice("Connecting to the online lobby…");
+    if (!socket || socket.readyState > WebSocket.OPEN) connectSocket();
+    const pending = socket;
+    if (!pending) {
+      showNotice("Sign in or pick a guest name first.", NOTICE_HOLD_MS);
+      return false;
+    }
     const type = lobby ? "join" : "host";
-    const sendRequest = () => send({ type, kind });
-    if (socket.readyState === WebSocket.OPEN) sendRequest();
-    else socket.addEventListener("open", sendRequest, { once: true });
+    const sendRequest = () => pending.send(JSON.stringify({ type, kind }));
+    if (pending.readyState === WebSocket.OPEN) {
+      sendRequest();
+    } else {
+      showNotice("Connecting to the online lobby…");
+      pending.addEventListener("open", sendRequest, { once: true });
+      pending.addEventListener("close", () => showNotice("Could not reach the online lobby. Try again.", NOTICE_HOLD_MS), { once: true });
+    }
     return true;
   })();
 }

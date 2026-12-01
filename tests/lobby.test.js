@@ -21,6 +21,7 @@ test("lobbies start with two or six players and relay room events", async (t) =>
   cpSync(join(root, "package.json"), join(fixture, "package.json"));
   cpSync(join(root, "server", "index.js"), join(fixture, "server", "index.js"));
   cpSync(join(root, "server", "store.js"), join(fixture, "server", "store.js"));
+  cpSync(join(root, "server", "multiplayer.js"), join(fixture, "server", "multiplayer.js"));
   cpSync(join(root, "shared", "skins.js"), join(fixture, "shared", "skins.js"));
 
   const { handleHttp, handleUpgrade } = await import(pathToFileURL(join(fixture, "server", "index.js")));
@@ -42,6 +43,7 @@ test("lobbies start with two or six players and relay room events", async (t) =>
     });
     return {
       socket,
+      messages,
       send: (message) => socket.send(JSON.stringify(message)),
       async next(type, predicate = () => true) {
         const deadline = Date.now() + 3000;
@@ -149,4 +151,28 @@ test("lobbies start with two or six players and relay room events", async (t) =>
     body: JSON.stringify({ username: "a b" })
   });
   assert.equal(invalid.status, 400);
+
+  // Guests play without an account: their result is never recorded, and the account in the same room is unaffected.
+  clients[1].send({ type: "leave" });
+  clients[1].send({ type: "join", kind: "robot" });
+  await guestSocket.next("lobby", (message) => message.players.length === 2);
+  guestSocket.send({ type: "start_lobby" });
+  const guestStart = await guestSocket.next("match_start");
+  assert.equal(guestStart.players.find((player) => player.username === "guest_one").skin, "none");
+  await clients[1].next("match_start");
+  guestSocket.send({ type: "result", won: true });
+  guestSocket.send({ type: "state", snapshot });
+  await clients[1].next("state");
+  assert.equal(guestSocket.messages.some((message) => message.type === "result_saved"), false);
+  const beforeOwnResult = await (await fetch(`${base}/api/me`, {
+    headers: { Authorization: `Bearer ${tokens[1]}` }
+  })).json();
+  assert.equal(beforeOwnResult.account.wins, 0);
+
+  // Out-of-range hits are dropped, so the next valid hit is the first one the guest receives.
+  clients[1].send({ type: "hit", target: 0, damage: 101, force: 5 });
+  clients[1].send({ type: "hit", target: 0, damage: 50, force: 5 });
+  assert.equal((await guestSocket.next("hit")).damage, 50);
+  clients[1].send({ type: "result", won: true });
+  assert.equal((await clients[1].next("result_saved")).wins, 1);
 });

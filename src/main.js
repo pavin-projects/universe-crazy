@@ -3106,7 +3106,11 @@ function finishMatch(winnerIndex, reason) {
   document.querySelector("#winner-message").textContent = winner
     ? `${characters[winner.kind].name} takes the arena. ${reason}${unlockMessage}`
     : reason;
-  if (battleMode === "online") reportOnlineResult(winner === fighters[0]);
+  if (battleMode === "online") {
+    reportOnlineResult(winner === fighters[0]);
+    // Free the server room now so the next host or join isn't blocked while the hangar or cutscene plays
+    leaveMatch();
+  }
   document.querySelector("#screen-reader-status").textContent = document.querySelector("#winner-message").textContent;
   if (!secretChallengeActive) rewardBattle(winner === fighters[0]);
   if (winner && winner !== fighters[0] && !secretChallengeActive) playDeathCutscene(openHangar);

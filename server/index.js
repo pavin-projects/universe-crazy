@@ -1,7 +1,6 @@
 import { createServer } from "node:http";
-import { randomBytes, randomUUID } from "node:crypto";
+import { randomBytes } from "node:crypto";
 import { pathToFileURL } from "node:url";
-import { WebSocketServer } from "ws";
 import { skinById, unlockedSkins } from "../shared/skins.js";
 import {
   checkLogin,
@@ -13,19 +12,15 @@ import {
   topAccountsByWins,
   validateSignup
 } from "./store.js";
+import { createMultiplayer } from "./multiplayer.js";
 
 const PORT = Number(process.env.PORT) || 8787;
 const MAX_BODY_BYTES = 4096;
-const MAX_KIND_LENGTH = 40;
 const GUEST_NAME_PATTERN = /^[A-Za-z0-9_]{3,16}$/;
 
-const LOBBY_MAX_PLAYERS = 6;
-const LOBBY_MIN_PLAYERS = 2;
-
+// token -> { username, guest, expires }. Guests never count as accounts, so their wins and skins can't leak onto a real account.
 const sessions = new Map();
-const sockets = new Set();
-const rooms = new Map();
-let lobby = null;
+const SESSION_TTL_MS = 24 * 60 * 60 * 1000;
 
 function sendJson(res, status, body) {
   res.writeHead(status, { "Content-Type": "application/json" });
@@ -61,15 +56,28 @@ function tokenFrom(req) {
   return header.startsWith("Bearer ") ? header.slice(7) : null;
 }
 
-function sessionAccount(req) {
-  const token = tokenFrom(req);
-  const username = token && sessions.get(token);
-  return username ? findAccount(username) : null;
+function resolveSession(token) {
+  const session = token ? sessions.get(token) : null;
+  if (!session) return null;
+  if (session.expires < Date.now()) {
+    sessions.delete(token);
+    return null;
+  }
+  return session;
 }
 
-function startSession(username) {
+function sessionAccount(req) {
+  const session = resolveSession(tokenFrom(req));
+  return session && !session.guest ? findAccount(session.username) : null;
+}
+
+function startSession(username, guest = false) {
+  const now = Date.now();
+  for (const [key, session] of sessions) {
+    if (session.expires < now) sessions.delete(key);
+  }
   const token = randomBytes(32).toString("hex");
-  sessions.set(token, username);
+  sessions.set(token, { username, guest, expires: now + SESSION_TTL_MS });
   return token;
 }
 
@@ -110,7 +118,7 @@ async function handleApi(req, res, url) {
     if (findAccount(username)) {
       return sendJson(res, 409, { error: "That name belongs to an account. Log in or pick another name." });
     }
-    const token = startSession(username);
+    const token = startSession(username, true);
     return sendJson(res, 201, { token, guest: username });
   }
 
@@ -135,229 +143,8 @@ async function handleApi(req, res, url) {
   return sendJson(res, 404, { error: "Not found." });
 }
 
-function send(ws, message) {
-  if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(message));
-}
+const multiplayer = createMultiplayer({ findAccount, recordResult });
 
-function broadcast(message) {
-  for (const ws of sockets) send(ws, message);
-}
-
-function lobbyState(ws) {
-  return {
-    type: "lobby",
-    host: lobby.host.username,
-    players: lobby.members.map((ws) => ws.username),
-    max: LOBBY_MAX_PLAYERS,
-    isHost: lobby.host === ws,
-    isJoined: lobby.members.includes(ws)
-  };
-}
-
-function broadcastLobby() {
-  if (lobby) {
-    for (const ws of sockets) send(ws, lobbyState(ws));
-  }
-}
-
-function closeLobby(reason) {
-  if (!lobby) return;
-  const closed = lobby;
-  lobby = null;
-  broadcast({ type: "lobby_closed", reason, host: closed.host.username });
-}
-
-function openLobby(host, kind) {
-  host.kind = kind;
-  lobby = {
-    host,
-    members: [host]
-  };
-  broadcastLobby();
-}
-
-function joinLobby(ws, kind) {
-  if (lobby.members.includes(ws)) return;
-  if (lobby.members.some((member) => member.username === ws.username)) {
-    send(ws, { type: "lobby_error", error: "This account is already in the lobby." });
-    return;
-  }
-  if (lobby.members.length >= LOBBY_MAX_PLAYERS) {
-    send(ws, { type: "lobby_error", error: "This lobby is already full." });
-    return;
-  }
-  ws.kind = kind;
-  lobby.members.push(ws);
-  if (lobby.members.length === LOBBY_MAX_PLAYERS) {
-    startRoom(lobby.members);
-    closeLobby("started");
-  } else {
-    broadcastLobby();
-  }
-}
-
-function leaveLobby(ws) {
-  if (!lobby || !lobby.members.includes(ws)) return;
-  if (lobby.host === ws) {
-    closeLobby("host_left");
-    return;
-  }
-  lobby.members = lobby.members.filter((member) => member !== ws);
-  broadcastLobby();
-}
-
-function startRoom(members) {
-  const room = { id: randomUUID(), players: new Map(), reported: new Set() };
-  rooms.set(room.id, room);
-  members.forEach((ws, slot) => {
-    ws.slot = slot;
-    ws.roomId = room.id;
-    room.players.set(slot, ws);
-  });
-  const arenaSeed = Math.random();
-  const roster = members.map((ws) => describe(ws));
-  members.forEach((ws) => send(ws, { type: "match_start", slot: ws.slot, arenaSeed, players: roster }));
-}
-
-function leaveRoom(ws) {
-  const room = rooms.get(ws.roomId);
-  ws.roomId = null;
-  if (!room) return;
-  room.players.delete(ws.slot);
-  for (const other of room.players.values()) {
-    send(other, { type: "player_left", slot: ws.slot });
-  }
-  if (room.players.size === 0) rooms.delete(room.id);
-}
-
-function describe(ws) {
-  const account = findAccount(ws.username);
-  return { slot: ws.slot, username: ws.username, kind: ws.kind, skin: account ? account.skin : "none" };
-}
-
-function validSnapshot(snapshot) {
-  if (!snapshot || typeof snapshot !== "object" || Array.isArray(snapshot)) return false;
-  const numbers = ["x", "y", "z", "vx", "vy", "vz", "facing", "hp", "damage", "stocks",
-    "invulnerable", "respawn", "attackPose", "kickPose", "poseTimer", "hitFlash", "powerBoost"];
-  const flags = ["grounded", "crouching", "falling", "eliminated"];
-  return numbers.every((key) => Number.isFinite(snapshot[key]))
-    && flags.every((key) => typeof snapshot[key] === "boolean")
-    && (snapshot.facing === 1 || snapshot.facing === -1)
-    && snapshot.hp >= 0 && snapshot.hp <= 100
-    && snapshot.damage >= 0
-    && Number.isInteger(snapshot.stocks) && snapshot.stocks >= 0 && snapshot.stocks <= 4;
-}
-
-function validProjectile(projectile) {
-  if (!projectile || typeof projectile !== "object" || Array.isArray(projectile)) return false;
-  const coordinates = ["x", "y", "z"];
-  const velocities = ["vx", "vy", "vz"];
-  return coordinates.every((key) => Number.isFinite(projectile[key]) && Math.abs(projectile[key]) <= 1000)
-    && velocities.every((key) => Number.isFinite(projectile[key]) && Math.abs(projectile[key]) <= 100)
-    && Number.isFinite(projectile.speed) && projectile.speed >= 0 && projectile.speed <= 100
-    && Number.isFinite(projectile.life) && projectile.life > 0 && projectile.life <= 7
-    && Number.isFinite(projectile.radius) && projectile.radius > 0 && projectile.radius <= 2
-    && ["sphere", "star", "wave", "banana"].includes(projectile.shape)
-    && typeof projectile.color === "string" && /^#[0-9a-f]{6}$/i.test(projectile.color)
-    && typeof projectile.emissive === "string" && /^#[0-9a-f]{6}$/i.test(projectile.emissive)
-    && typeof projectile.hazard === "boolean" && typeof projectile.boomerang === "boolean"
-    && typeof projectile.homing === "boolean";
-}
-
-
-function handleSocketMessage(ws, raw) {
-  let message;
-  try {
-    message = JSON.parse(raw.toString());
-  } catch {
-    return;
-  }
-  if (!message || typeof message !== "object" || Array.isArray(message)) return;
-
-  if (message.type === "host" || message.type === "join") {
-    if (typeof message.kind !== "string" || message.kind.length > MAX_KIND_LENGTH) return;
-    if (ws.roomId) return;
-    if (lobby) {
-      joinLobby(ws, message.kind);
-    } else if (message.type === "host") {
-      openLobby(ws, message.kind);
-    } else {
-      send(ws, { type: "lobby_error", error: "There is no open lobby to join." });
-    }
-    return;
-  }
-
-  if (message.type === "leave_lobby") {
-    leaveLobby(ws);
-    return;
-  }
-
-  if (message.type === "start_lobby") {
-    if (!lobby || lobby.host !== ws) {
-      send(ws, { type: "lobby_error", error: "Only the lobby host can start the match." });
-    } else if (lobby.members.length < LOBBY_MIN_PLAYERS) {
-      send(ws, { type: "lobby_error", error: "At least two players are needed to start." });
-    } else {
-      startRoom(lobby.members);
-      closeLobby("started");
-    }
-    return;
-  }
-
-  if (message.type === "leave") {
-    leaveLobby(ws);
-    leaveRoom(ws);
-    return;
-  }
-
-  if (message.type === "result") {
-    const room = rooms.get(ws.roomId);
-    if (!room || room.reported.has(ws.username)) return;
-    room.reported.add(ws.username);
-    const account = recordResult(ws.username, Boolean(message.won));
-    if (account) send(ws, { type: "result_saved", wins: account.wins, matches: account.matches });
-    return;
-  }
-
-  if (message.type === "state") {
-    const room = rooms.get(ws.roomId);
-    if (!room) return;
-    if (!validSnapshot(message.snapshot)) {
-      send(ws, { type: "protocol_error", error: "Invalid fighter state was not sent." });
-      return;
-    }
-    for (const other of room.players.values()) {
-      if (other !== ws) send(other, { type: "state", slot: ws.slot, snapshot: message.snapshot });
-    }
-    return;
-  }
-
-  if (message.type === "projectile") {
-    const room = rooms.get(ws.roomId);
-    if (!room) return;
-    if (!validProjectile(message.projectile)) {
-      send(ws, { type: "protocol_error", error: "Invalid projectile was not sent." });
-      return;
-    }
-    for (const other of room.players.values()) {
-      if (other !== ws) send(other, { type: "projectile", slot: ws.slot, projectile: message.projectile });
-    }
-    return;
-  }
-
-  if (message.type === "hit") {
-    const room = rooms.get(ws.roomId);
-    const target = room && room.players.get(message.target);
-    if (!target || target === ws) return;
-    if (!Number.isFinite(message.damage) || !Number.isFinite(message.force)) return;
-    send(target, { type: "hit", from: ws.slot, damage: message.damage, force: message.force });
-  }
-}
-
-function socketUser(req, url) {
-  const token = url.searchParams.get("token");
-  return token && sessions.get(token);
-}
 
 export async function handleHttp(req, res) {
   const url = new URL(req.url, `http://${req.headers.host || "localhost"}`);
@@ -382,48 +169,19 @@ export async function handleHttp(req, res) {
   }
 }
 
-const MAX_SOCKET_PAYLOAD_BYTES = 64 * 1024;
-
-const wss = new WebSocketServer({ noServer: true, maxPayload: MAX_SOCKET_PAYLOAD_BYTES });
-
 // Returns false when the request is not for the game socket.
 export function handleUpgrade(req, socket, head) {
   const url = new URL(req.url, `http://${req.headers.host || "localhost"}`);
   if (url.pathname !== "/ws") return false;
-  const username = socketUser(req, url);
-  if (!username) {
+  const session = resolveSession(url.searchParams.get("token"));
+  if (!session) {
     socket.write("HTTP/1.1 401 Unauthorized\r\n\r\n");
     socket.destroy();
     return true;
   }
-  wss.handleUpgrade(req, socket, head, (ws) => {
-    ws.username = username;
-    ws.roomId = null;
-    ws.kind = null;
-    ws.slot = null;
-    wss.emit("connection", ws);
-  });
+  multiplayer.handleSocketUpgrade(req, socket, head, session);
   return true;
 }
-
-wss.on("connection", (ws) => {
-  sockets.add(ws);
-  if (lobby) send(ws, lobbyState(ws));
-  ws.on("message", (raw) => {
-    try {
-      handleSocketMessage(ws, raw);
-    } catch (error) {
-      console.error("Socket message failed:", error);
-    }
-  });
-  // Without an error listener, a broken socket would crash the whole server and every match on it
-  ws.on("error", (error) => console.error("Socket error:", error.message));
-  ws.on("close", () => {
-    sockets.delete(ws);
-    leaveLobby(ws);
-    leaveRoom(ws);
-  });
-});
 
 // Only listen when run directly (npm run server); Vite imports this module to host the game API itself.
 if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
