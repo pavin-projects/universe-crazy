@@ -665,10 +665,10 @@ const characters = {
     icon: "🧢",
     rarity: "Uncommon",
     dropChance: 0.3,
-    palette: { primary: "#4c7de0", dark: "#1b243b", trim: "#f5c29b", accent: "#74d4ff" },
+    palette: { primary: "#1f2129", dark: "#08090d", trim: "#e0b84a", accent: "#74d4ff" },
     speed: 6.5,
     power: 1.05,
-    build: "human",
+    build: "crow",
     accessory: "tophat",
     special: "dash",
     specialName: "Power Dash",
@@ -2241,7 +2241,26 @@ function createFighterVisual(kind) {
     addMesh(body, new THREE.SphereGeometry(radius * 0.22, 6, 6), shineMat, [x + radius * 0.22, y + radius * 0.24, z + radius * 0.85]);
   };
 
-  if (kind === "bumble") {
+  if (characters[kind].build === "crow") {
+    // Crow: hunched teardrop body, black plumage, and a mask that covers the whole beak and face
+    const featherMat = material(palette.primary, 0.78, 0.04);
+    const maskMat = material(palette.dark, 0.5, 0.05);
+    const legMat = material("#6b5a3e", 0.5, 0.04);
+    const glowMat = material("#ffd27a", 0.3, 0.02, { emissive: "#ffd27a", emissiveIntensity: 0.9 });
+    addMesh(body, latheFromKeys([[0, 0.42], [0.3, 0.6], [0.44, 0.9], [0.46, 1.16], [0.36, 1.4], [0.2, 1.52], [0, 1.56]]), featherMat, [0, 0, 0]).rotation.x = 0.25;
+    addMesh(body, new THREE.SphereGeometry(0.42, 16, 12), featherMat, [0, 1.95, 0.22]);
+    addMesh(body, new THREE.SphereGeometry(0.36, 16, 12), maskMat, [0, 1.92, 0.5], [1, 0.85, 0.55]);
+    for (const side of [-1, 1]) {
+      addBlinkingEye(new THREE.SphereGeometry(0.06, 9, 8), glowMat, [side * 0.14, 1.98, 0.7]);
+      animatedLimbs.push(createLimb(body, palette, side * 0.36, 1.25, -0.02, 0.62, 0.13, side * -0.35));
+      animatedLimbs.push(createLimb(body, { primary: "#6b5a3e", trim: "#6b5a3e", accent: "#6b5a3e" }, side * 0.16, 0.42, 0.04, 0.5, 0.05, side * 0.04));
+      addMesh(body, new THREE.BoxGeometry(0.12, 0.05, 0.24), legMat, [side * 0.16, 0.06, 0.12]);
+    }
+    for (const x of [-0.14, 0, 0.14]) {
+      const tailFeather = addMesh(body, new THREE.ConeGeometry(0.12, 0.6, 6), featherMat, [x, 0.95, -0.62]);
+      tailFeather.rotation.x = -1.2;
+    }
+  } else if (kind === "bumble") {
     addMesh(body, new THREE.CapsuleGeometry(0.42, 0.63, 5, 12), mainMat, [0, 1.05, 0]);
     addMesh(body, new THREE.SphereGeometry(0.45, 18, 14), mainMat, [0, 1.93, 0.02], [1, 0.95, 0.95]);
     addMesh(body, new THREE.SphereGeometry(0.32, 16, 12), material("#fff1c8", 0.3), [0, 1.97, 0.36], [1, 0.67, 0.26]);
@@ -2569,9 +2588,8 @@ function createFighterVisual(kind) {
       addMesh(body, new THREE.SphereGeometry(0.41, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.5), trimMat, [0, 2.0, 0]);
       addMesh(body, new THREE.BoxGeometry(0.48, 0.06, 0.34), trimMat, [0, 2.04, 0.32]);
     } else if (characters[kind].accessory === "tophat") {
-      addMesh(body, new THREE.CylinderGeometry(0.5, 0.5, 0.06, 18), darkMat, [0, 2.2, 0.02]);
-      addMesh(body, new THREE.CylinderGeometry(0.32, 0.34, 0.5, 16), darkMat, [0, 2.47, 0.02]);
-      addMesh(body, new THREE.BoxGeometry(0.46, 0.14, 0.08), darkMat, [0, 1.6, 0.42]);
+      addMesh(body, new THREE.CylinderGeometry(0.5, 0.5, 0.06, 18), darkMat, [0, 2.36, 0.02]);
+      addMesh(body, new THREE.CylinderGeometry(0.32, 0.34, 0.5, 16), darkMat, [0, 2.63, 0.02]);
     } else if (characters[kind].accessory === "visor") {
       addMesh(body, new THREE.BoxGeometry(0.58, 0.14, 0.1), trimMat, [0, 1.95, 0.4]);
     } else if (characters[kind].accessory === "spiky") {
