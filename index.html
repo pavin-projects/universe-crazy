@@ -178,12 +178,14 @@
         </div>
         <div class="mode-row">
         <div><span class="fighter-type">BATTLE MODE</span><strong id="mode-label">Adventure: Entity.exe hunt</strong></div>
-          <button class="secondary-button" id="toggle-mode" type="button" aria-label="Change battle mode">Change mode</button>
           <button class="secondary-button" id="online-lobby" type="button" aria-label="Open the online lobby">Online lobby</button>
         </div>
         <div class="select-actions">
         <p id="controls-hint">Fight three CPU rivals. Move: WASD <span>·</span> Jump: Space <span>·</span> Fight: J <span>·</span> Special: K</p>
-          <button class="primary-button" id="start-match" type="button" aria-label="Fight">FIGHT! <span aria-hidden="true">→</span></button>
+          <div class="fight-buttons">
+            <button class="mode-toggle-button" id="toggle-mode" type="button" aria-label="Change battle mode">⚔ CHANGE MODE</button>
+            <button class="primary-button" id="start-match" type="button" aria-label="Fight">FIGHT! <span aria-hidden="true">→</span></button>
+          </div>
         </div>
       </section>
 

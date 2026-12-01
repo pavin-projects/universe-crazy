@@ -668,7 +668,7 @@ const characters = {
     palette: { primary: "#1f2129", dark: "#08090d", trim: "#e0b84a", accent: "#74d4ff" },
     speed: 6.5,
     power: 1.05,
-    build: "crow",
+    build: "teeth",
     accessory: "tophat",
     special: "dash",
     specialName: "Power Dash",
@@ -839,9 +839,7 @@ const characters = {
     palette: { primary: "#f26b8a", dark: "#381421", trim: "#ffffff", accent: "#63b3ff" },
     speed: 6.5,
     power: 1.14,
-    build: "teeth",
-    special: "bite",
-    specialName: "Bite",
+    build: "crow",
     specialDescription: "Lunges forward with a chomping blue-glowing bite!",
     openingLine: "Chomp chomp!"
   },
@@ -1162,13 +1160,13 @@ const characters = {
     icon: "☠️",
     rarity: "Secret",
     dropChance: 0.03,
-    palette: { primary: "#e8e6df", dark: "#14141c", trim: "#ff4d6d", accent: "#ffd166" },
+    palette: { primary: "#d62828", dark: "#14141c", trim: "#ffffff", accent: "#ffd166" },
     speed: 6.9,
     power: 1.12,
-    build: "teeth",
-    special: "bite",
-    specialName: "Skull Chomper",
-    specialDescription: "Lunges forward with a skeletal chomp.",
+    build: "skeleton",
+    special: "chop",
+    specialName: "Bone Chop",
+    specialDescription: "Leaps forward and chops down with a bony blade.",
     openingLine: "Arrr, matey!"
   },
   cactusjack: {
@@ -2569,6 +2567,25 @@ function createFighterVisual(kind) {
         animatedLimbs.push(createLimb(body, palette, side * 0.64, 1.18, 0, 0.38, 0.11, side * -0.2));
         animatedLimbs.push(createLimb(body, palette, side * 0.22, 0.42, 0, 0.34, 0.12, side * 0.04));
       }
+    } else if (characters[kind].build === "skeleton") {
+      body.clear();
+      const boneMat = material("#f5f5f0", 0.35, 0.05);
+      const redMat = material("#d62828", 0.5, 0.05);
+      addMesh(body, new THREE.SphereGeometry(0.5, 18, 14), redMat, [0, 1.2, 0], [1.0, 0.95, 0.85]);
+      for (const ry of [1.05, 1.22, 1.39]) {
+        addMesh(body, new THREE.BoxGeometry(0.78, 0.05, 0.06), boneMat, [0, ry, 0.44]);
+      }
+      addMesh(body, new THREE.SphereGeometry(0.42, 18, 14), boneMat, [0, 1.68, 0], [1, 1.05, 0.95]);
+      addMesh(body, new THREE.BoxGeometry(0.46, 0.16, 0.26), redMat, [0, 1.46, 0.3]);
+      for (const tx of [-0.14, -0.05, 0.05, 0.14]) {
+        addMesh(body, new THREE.BoxGeometry(0.06, 0.1, 0.06), boneMat, [tx, 1.5, 0.42]);
+      }
+      for (const side of [-1, 1]) {
+        addRealisticEye(side * 0.17, 1.72, 0.36, 0.1, "#14141c");
+        animatedLimbs.push(createLimb(body, { primary: palette.primary, trim: palette.primary, accent: palette.accent }, side * 0.56, 1.12, 0, 0.42, 0.11, side * -0.25));
+        animatedLimbs.push(createLimb(body, { primary: "#f5f5f0", trim: "#f5f5f0", accent: "#f5f5f0" }, side * 0.22, 0.42, 0, 0.44, 0.1, side * 0.04));
+        addMesh(body, new THREE.SphereGeometry(0.1, 10, 8), boneMat, [side * 0.22, 0.86, 0]);
+      }
     } else if (characters[kind].build === "teeth") {
       body.clear();
       const toothMat = material("#ffffff", 0.18, 0.05);
@@ -3600,10 +3617,11 @@ const uniqueSpecialMechanics = {
   cosmicowl: (f) => [-1, 0, 1].forEach((s) => launchProjectile(f, { shape: "star", color: "#ffe28a", emissive: "#7c65b8", radius: 0.24, speed: 10.5, life: 2.0, damage: 7.5, force: 4.0, vz: s * 2.1, homing: s === 0 })),
   neonpanda: (f, b, p) => spawnShieldBurst(f, "#5bf2ff", 14, 4.0, 13 * p * b, 7.0),
   piratebones: (f, b, p) => {
-    f.vx = f.facing * 12;
+    f.vx = f.facing * 9;
+    f.vy = 4.5;
     spawnAbilityRing(f, "#ff4d6d", 0.35);
     const t = nearestOpponent(f);
-    if (t && Math.hypot(t.x - f.x, t.z - f.z) < 3.4) hitTarget(f, t, 14.5 * p * b, 6.8);
+    if (t && Math.hypot(t.x - f.x, t.z - f.z) < 3.2) hitTarget(f, t, 14.5 * p * b, 6.8);
   },
   cactusjack: (f) => [-1, 0, 1].forEach((s) => launchProjectile(f, { color: "#d8f3dc", emissive: "#3da35d", radius: 0.2, speed: 15, life: 1.2, damage: 7.5, force: 4.2, vz: s * 2.4 })),
   bubblepop: (f) => launchProjectile(f, { color: "#74e8ff", emissive: "#ff8ef2", radius: 0.48, speed: 7.5, life: 2.4, damage: 11.5, force: 6.5, homing: true }),
@@ -4284,12 +4302,36 @@ function updateFighter(fighter, index, delta, elapsed) {
   animateFighterBody(fighter, elapsed);
 }
 
+const ATTACK_STYLES = ["jab", "spin", "slam", "flap", "bite", "chop", "roll", "stomp"];
+const BUILD_ATTACK_STYLES = { crow: "flap", skeleton: "chop", teeth: "bite", bumble: "spin" };
+
+// Each fighter gets a fixed attack style: builds with a known look use their own style, others hash their id.
+function attackStyleFor(kind) {
+  const build = characters[kind].build;
+  if (BUILD_ATTACK_STYLES[build]) return BUILD_ATTACK_STYLES[build];
+  const hash = [...kind].reduce((sum, ch) => sum + ch.charCodeAt(0), 0);
+  return ATTACK_STYLES[hash % ATTACK_STYLES.length];
+}
+
+function attackLimbOffset(style, limb, swing, facing) {
+  const side = limb.userData.side;
+  const isArm = limb.userData.limbType === "arm";
+  const isFrontArm = isArm && side === facing;
+  const isFrontLeg = limb.userData.limbType === "leg" && side === facing;
+  if (style === "jab" || style === "chop") return isFrontArm ? swing * facing * (style === "chop" ? 1.7 : 1.3) : 0;
+  if (style === "flap") return isArm ? swing * side : 0;
+  if (style === "stomp") return isFrontLeg ? swing * -facing * 1.1 : 0;
+  return 0;
+}
+
 function animateFighterBody(fighter, elapsed) {
   const body = fighter.visual.userData.body;
   const movement = Math.min(1, Math.hypot(fighter.vx, fighter.vz) / characters[fighter.kind].speed);
   const swing = fighter.attackPose > 0 ? Math.sin((fighter.attackPose / 0.55) * Math.PI) : 0;
   const kick = fighter.kickPose > 0 ? Math.sin((fighter.kickPose / 0.36) * Math.PI) : 0;
   const pose = fighter.poseTimer > 0 ? Math.sin((fighter.poseTimer / 0.72) * Math.PI) : 0;
+  const attackStyle = attackStyleFor(fighter.kind);
+  const spinProgress = fighter.attackPose > 0 ? 1 - fighter.attackPose / 0.55 : 0;
   const crouchDrop = fighter.crouching ? -0.34 : 0;
   const idleBreath = Math.sin(elapsed * 3.1 + fighter.cpuThinkTime) * 0.03 * (1 - movement);
   body.position.y = (fighter.grounded ? Math.abs(Math.sin(elapsed * 12)) * 0.07 * movement + idleBreath : 0) + crouchDrop + pose * 0.14;
@@ -4314,10 +4356,15 @@ function animateFighterBody(fighter, elapsed) {
     limb.rotation.z = limb.userData.restRotationZ
       + Math.sin(elapsed * 11 + gaitPhase) * 0.56 * movement
       + Math.cos(elapsed * 18) * swing * -fighter.facing * 0.34
-      + kickOffset + poseOffset + crouchOffset;
+      + kickOffset + poseOffset + crouchOffset + attackLimbOffset(attackStyle, limb, swing, fighter.facing);
   });
   body.rotation.y = Math.sin(elapsed * 5.5 + fighter.cpuThinkTime) * 0.1 * movement
     + swing * fighter.facing * 0.18 + pose * fighter.facing * 0.22;
+  if (attackStyle === "spin") body.rotation.y += spinProgress * Math.PI * 2 * fighter.facing;
+  if (attackStyle === "slam") { body.position.y -= swing * 0.35; body.rotation.x += swing * 0.4; }
+  if (attackStyle === "bite") body.rotation.x += swing * 0.5;
+  if (attackStyle === "roll") body.rotation.z += swing * fighter.facing * 0.6;
+  if (attackStyle === "stomp") body.position.y -= swing * 0.15;
   animateBlink(fighter.visual, elapsed);
   fighter.visual.visible = fighter.invulnerable <= 0 || Math.floor(elapsed * 12) % 2 === 0;
 }
