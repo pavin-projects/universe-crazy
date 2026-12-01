@@ -669,7 +669,7 @@ const characters = {
     speed: 6.5,
     power: 1.05,
     build: "human",
-    accessory: "cap",
+    accessory: "tophat",
     special: "dash",
     specialName: "Power Dash",
     specialDescription: "Charges straight into the nearest rival.",
@@ -2568,6 +2568,10 @@ function createFighterVisual(kind) {
     if (characters[kind].accessory === "cap") {
       addMesh(body, new THREE.SphereGeometry(0.41, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.5), trimMat, [0, 2.0, 0]);
       addMesh(body, new THREE.BoxGeometry(0.48, 0.06, 0.34), trimMat, [0, 2.04, 0.32]);
+    } else if (characters[kind].accessory === "tophat") {
+      addMesh(body, new THREE.CylinderGeometry(0.5, 0.5, 0.06, 18), darkMat, [0, 2.2, 0.02]);
+      addMesh(body, new THREE.CylinderGeometry(0.32, 0.34, 0.5, 16), darkMat, [0, 2.47, 0.02]);
+      addMesh(body, new THREE.BoxGeometry(0.46, 0.14, 0.08), darkMat, [0, 1.6, 0.42]);
     } else if (characters[kind].accessory === "visor") {
       addMesh(body, new THREE.BoxGeometry(0.58, 0.14, 0.1), trimMat, [0, 1.95, 0.4]);
     } else if (characters[kind].accessory === "spiky") {
