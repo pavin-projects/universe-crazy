@@ -127,4 +127,26 @@ test("lobbies start with two or six players and relay room events", async (t) =>
   assert.match((await clients[5].next("protocol_error")).error, /invalid projectile/i);
   clients[5].send({ type: "leave" });
   assert.equal((await host.next("player_left")).slot, 5);
+
+  const guestAccepted = await fetch(`${base}/api/guest`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ username: "guest_one" })
+  });
+  assert.equal(guestAccepted.status, 201);
+  const guestSocket = await connect((await guestAccepted.json()).token);
+  guestSocket.send({ type: "host", kind: "bumble" });
+  assert.equal((await guestSocket.next("lobby")).host, "guest_one");
+  const taken = await fetch(`${base}/api/guest`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ username: "PLAYER0" })
+  });
+  assert.equal(taken.status, 409);
+  const invalid = await fetch(`${base}/api/guest`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ username: "a b" })
+  });
+  assert.equal(invalid.status, 400);
 });

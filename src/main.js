@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { setOnlineListeners, initOnlineUi, restoreSession, isSignedIn, currentAccount, currentSkinId, hostOrJoinMatch, leaveMatch, sendOnlineState, sendOnlineHit, sendOnlineProjectile, reportOnlineResult, openAccountFor, fetchOnlineLeaderboard } from "./online.js";
+import { setOnlineListeners, initOnlineUi, restoreSession, isSignedIn, canPlayOnline, currentAccount, currentSkinId, hostOrJoinMatch, leaveMatch, sendOnlineState, sendOnlineHit, sendOnlineProjectile, reportOnlineResult, openAccountFor, fetchOnlineLeaderboard } from "./online.js";
 import { skinById } from "../shared/skins.js";
 import { swordForWins } from "../shared/swords.js";
 import { segmentSphereHitTime, segmentCrossesGate } from "./collision.js";
@@ -448,7 +448,7 @@ let joystickPointerId = null;
 let cameraShake = 0;
 // Briefly frames whoever just used a special; cleared automatically so the camera returns to the player
 let specialCameraFocus = null;
-const specialCameraDuration = 2.2;
+const specialCameraDuration = 0.5;
 let graphicsContextLost = false;
 let resumeAfterGraphicsRestore = false;
 
@@ -6249,6 +6249,10 @@ function syncBattleModeUi() {
   updateControlsHint();
 }
 document.querySelector("#toggle-mode").addEventListener("click", cycleBattleMode);
+document.querySelector("#online-lobby").addEventListener("click", () => {
+  battleMode = "online";
+  syncBattleModeUi();
+});
 syncBattleModeUi();
 
 function onlineSnapshot(fighter) {
@@ -6275,8 +6279,8 @@ function applyOnlineSkin(fighter, skinId) {
 }
 
 function beginOnlineSearch() {
-  if (!isSignedIn()) {
-    openAccountFor("Sign up or log in to host or join an online match.");
+  if (!canPlayOnline()) {
+    openAccountFor("Pick a guest name, or sign up or log in, to host or join an online match.");
     return;
   }
   hostOrJoinMatch(selectedFighter);

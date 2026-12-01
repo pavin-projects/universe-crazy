@@ -26,6 +26,8 @@ const SERVER_ORIGIN = (import.meta.env.VITE_SERVER_ORIGIN || "").replace(/\/$/, 
 
 let account = null;
 let guest = loadGuest();
+// Guests get a server session per page load; it is never stored, so a reload asks for a new one.
+let guestToken = null;
 let skins = [];
 let socket = null;
 let lobby = null;
@@ -58,13 +60,38 @@ export function playAsGuest(username) {
   if (!USERNAME_PATTERN.test(name)) throw new Error("Guest names are 3-16 letters, digits or underscores.");
   localStorage.setItem(GUEST_KEY, name);
   guest = name;
+  dropGuestSession();
   renderAccount();
 }
 
 export function forgetGuest() {
   localStorage.removeItem(GUEST_KEY);
   guest = null;
+  dropGuestSession();
   renderAccount();
+}
+
+export function canPlayOnline() {
+  return Boolean(account || guest);
+}
+
+function dropGuestSession() {
+  guestToken = null;
+  if (!account && socket) {
+    socket.close();
+    socket = null;
+    lobby = null;
+  }
+}
+
+async function ensureGuestSession() {
+  if (account || guestToken) return;
+  const body = await api("/api/guest", { method: "POST", body: JSON.stringify({ username: guest }) });
+  guestToken = body.token;
+}
+
+function activeToken() {
+  return token() || guestToken;
 }
 
 export function isSignedIn() {
@@ -161,10 +188,12 @@ export async function fetchOnlineLeaderboard() {
 
 function connectSocket() {
   if (socket && socket.readyState <= WebSocket.OPEN) return;
+  const sessionToken = activeToken();
+  if (!sessionToken) return;
   const wsBase = SERVER_ORIGIN
     ? SERVER_ORIGIN.replace(/^http/, "ws")
     : `${location.protocol === "https:" ? "wss:" : "ws:"}//${location.host}`;
-  socket = new WebSocket(`${wsBase}/ws?token=${encodeURIComponent(token())}`);
+  socket = new WebSocket(`${wsBase}/ws?token=${encodeURIComponent(sessionToken)}`);
   const connectedSocket = socket;
   connectedSocket.addEventListener("message", (event) => handleMessage(JSON.parse(event.data)));
   connectedSocket.addEventListener("close", () => {
@@ -175,7 +204,7 @@ function connectSocket() {
     if (inMatch) {
       inMatch = false;
       listeners.onDisconnected();
-    } else if (account) {
+    } else if (canPlayOnline()) {
       showNotice("Connection lost. Choose online play to reconnect.", NOTICE_HOLD_MS);
     }
   });
@@ -244,14 +273,21 @@ function handleMessage(message) {
 
 // Hosts a lobby, or joins the open one if someone else is already hosting
 export function hostOrJoinMatch(kind) {
-  if (!account) return false;
-  if (!socket || socket.readyState !== WebSocket.OPEN) connectSocket();
-  if (socket.readyState !== WebSocket.OPEN) showNotice("Connecting to the online lobby…");
-  const type = lobby ? "join" : "host";
-  const sendRequest = () => send({ type, kind });
-  if (socket.readyState === WebSocket.OPEN) sendRequest();
-  else socket.addEventListener("open", sendRequest, { once: true });
-  return true;
+  return (async () => {
+    try {
+      await ensureGuestSession();
+    } catch (error) {
+      showNotice(error.message, NOTICE_HOLD_MS);
+      return false;
+    }
+    if (!socket || socket.readyState !== WebSocket.OPEN) connectSocket();
+    if (socket.readyState !== WebSocket.OPEN) showNotice("Connecting to the online lobby…");
+    const type = lobby ? "join" : "host";
+    const sendRequest = () => send({ type, kind });
+    if (socket.readyState === WebSocket.OPEN) sendRequest();
+    else socket.addEventListener("open", sendRequest, { once: true });
+    return true;
+  })();
 }
 
 export function joinOpenLobby() {
@@ -289,7 +325,7 @@ export function reportOnlineResult(won) {
 
 function renderLobby() {
   const hasNotice = Boolean(noticeText) || Boolean(lobby);
-  const show = Boolean(account) && !inMatch && hasNotice;
+  const show = canPlayOnline() && !inMatch && hasNotice;
   els.lobbyNotice.hidden = !show;
   if (!show) return;
   if (!lobby) {

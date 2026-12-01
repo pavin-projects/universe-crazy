@@ -17,6 +17,7 @@ import {
 const PORT = Number(process.env.PORT) || 8787;
 const MAX_BODY_BYTES = 4096;
 const MAX_KIND_LENGTH = 40;
+const GUEST_NAME_PATTERN = /^[A-Za-z0-9_]{3,16}$/;
 
 const LOBBY_MAX_PLAYERS = 6;
 const LOBBY_MIN_PLAYERS = 2;
@@ -99,6 +100,18 @@ async function handleApi(req, res, url) {
     if (!account) return sendJson(res, 401, { error: "Wrong username or password." });
     const token = startSession(account.username);
     return sendJson(res, 200, { token, account: publicAccount(account) });
+  }
+
+  if (req.method === "POST" && url.pathname === "/api/guest") {
+    const { username } = await readJson(req);
+    if (typeof username !== "string" || !GUEST_NAME_PATTERN.test(username)) {
+      return sendJson(res, 400, { error: "Guest names are 3-16 letters, digits or underscores." });
+    }
+    if (findAccount(username)) {
+      return sendJson(res, 409, { error: "That name belongs to an account. Log in or pick another name." });
+    }
+    const token = startSession(username);
+    return sendJson(res, 201, { token, guest: username });
   }
 
   if (req.method === "POST" && url.pathname === "/api/logout") {
