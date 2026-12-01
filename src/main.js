@@ -1461,27 +1461,8 @@ const secretTheme = {
   floor: "#1d142b", trim: "#873f83", glow: "#ff4f8d", portal: "#bd48ff"
 };
 
-let grainTexture = null;
-function getGrainTexture() {
-  if (grainTexture) return grainTexture;
-  const canvas = document.createElement("canvas");
-  canvas.width = canvas.height = 256;
-  const ctx = canvas.getContext("2d");
-  const image = ctx.createImageData(256, 256);
-  for (let i = 0; i < image.data.length; i += 4) {
-    const v = 110 + Math.random() * 90;
-    image.data[i] = image.data[i + 1] = image.data[i + 2] = v;
-    image.data[i + 3] = 255;
-  }
-  ctx.putImageData(image, 0, 0);
-  grainTexture = new THREE.CanvasTexture(canvas);
-  grainTexture.wrapS = grainTexture.wrapT = THREE.RepeatWrapping;
-  grainTexture.repeat.set(2, 2);
-  return grainTexture;
-}
-
 function material(color, roughness = 0.55, metalness = 0.05, extra = {}) {
-  return new THREE.MeshStandardMaterial({ color, roughness, metalness, bumpMap: getGrainTexture(), bumpScale: 0.015, ...extra });
+  return new THREE.MeshStandardMaterial({ color, roughness, metalness, ...extra });
 }
 
 function addMesh(parent, geometry, mat, position, scale = null) {
