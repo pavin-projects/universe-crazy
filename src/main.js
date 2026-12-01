@@ -2592,8 +2592,10 @@ function createFighterVisual(kind) {
       addMesh(body, new THREE.SphereGeometry(0.41, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.5), trimMat, [0, 2.0, 0]);
       addMesh(body, new THREE.BoxGeometry(0.48, 0.06, 0.34), trimMat, [0, 2.04, 0.32]);
     } else if (characters[kind].accessory === "tophat") {
-      addMesh(body, new THREE.CylinderGeometry(0.5, 0.5, 0.06, 18), darkMat, [0, 2.36, 0.02]);
-      addMesh(body, new THREE.CylinderGeometry(0.32, 0.34, 0.5, 16), darkMat, [0, 2.63, 0.02]);
+      const hatMat = material("#14161c", 0.28, 0.35);
+      addMesh(body, new THREE.CylinderGeometry(0.56, 0.56, 0.07, 20), hatMat, [0, 2.43, 0.22]);
+      addMesh(body, new THREE.CylinderGeometry(0.36, 0.38, 0.6, 18), hatMat, [0, 2.8, 0.22]);
+      addMesh(body, new THREE.CylinderGeometry(0.385, 0.385, 0.09, 18), trimMat, [0, 2.6, 0.22]);
     } else if (characters[kind].accessory === "visor") {
       addMesh(body, new THREE.BoxGeometry(0.58, 0.14, 0.1), trimMat, [0, 1.95, 0.4]);
     } else if (characters[kind].accessory === "spiky") {
