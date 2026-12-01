@@ -680,11 +680,11 @@ const characters = {
     icon: "🦷",
     rarity: "Uncommon",
     dropChance: 0.3,
-    palette: { primary: "#1f2129", dark: "#08090d", trim: "#e0b84a", accent: "#74d4ff" },
+    palette: { primary: "#d62828", dark: "#5a0c0c", trim: "#ffffff", accent: "#ffd166" },
     speed: 6.5,
     power: 1.05,
     build: "teeth",
-    accessory: "tophat",
+    accessory: "windup",
     special: "dash",
     specialName: "Power Dash",
     specialDescription: "Dashes forward, speeding up. The longer the run, the harder the hit.",
@@ -851,10 +851,11 @@ const characters = {
     icon: "🐦‍⬛",
     rarity: "Uncommon",
     dropChance: 0.3,
-    palette: { primary: "#f26b8a", dark: "#381421", trim: "#ffffff", accent: "#63b3ff" },
+    palette: { primary: "#1f2129", dark: "#08090d", trim: "#e0b84a", accent: "#74d4ff" },
     speed: 6.5,
     power: 1.14,
     build: "crow",
+    accessory: "tophat",
     specialDescription: "Lunges forward with a chomping blue-glowing bite!",
     openingLine: "Chomp chomp!"
   },
@@ -2624,12 +2625,18 @@ function createFighterVisual(kind) {
       addMesh(body, new THREE.SphereGeometry(0.41, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.5), trimMat, [0, 2.0, 0]);
       addMesh(body, new THREE.BoxGeometry(0.48, 0.06, 0.34), trimMat, [0, 2.04, 0.32]);
     } else if (characters[kind].accessory === "tophat") {
-      // Teeth build's head sits lower than the crow's, so the hat drops to match it
-      const hatY = characters[kind].build === "teeth" ? -0.55 : 0;
       const hatMat = material("#14161c", 0.28, 0.35);
-      addMesh(body, new THREE.CylinderGeometry(0.56, 0.56, 0.07, 20), hatMat, [0, 2.43 + hatY, 0.22]);
-      addMesh(body, new THREE.CylinderGeometry(0.36, 0.38, 0.6, 18), hatMat, [0, 2.8 + hatY, 0.22]);
-      addMesh(body, new THREE.CylinderGeometry(0.385, 0.385, 0.09, 18), trimMat, [0, 2.6 + hatY, 0.22]);
+      addMesh(body, new THREE.CylinderGeometry(0.56, 0.56, 0.07, 20), hatMat, [0, 2.43, 0.22]);
+      addMesh(body, new THREE.CylinderGeometry(0.36, 0.38, 0.6, 18), hatMat, [0, 2.8, 0.22]);
+      addMesh(body, new THREE.CylinderGeometry(0.385, 0.385, 0.09, 18), trimMat, [0, 2.6, 0.22]);
+    } else if (characters[kind].accessory === "windup") {
+      // Brass wind-up gear and key on the side of the jaw
+      const brassMat = material("#d9a441", 0.35, 0.6);
+      for (const side of [-1, 1]) {
+        const gear = addMesh(body, new THREE.TorusGeometry(0.2, 0.05, 8, 16), brassMat, [side * 0.62, 1.3, 0]);
+        gear.rotation.y = Math.PI / 2;
+        addMesh(body, new THREE.CylinderGeometry(0.03, 0.03, 0.3, 8), brassMat, [side * 0.62, 1.55, 0]);
+      }
     } else if (characters[kind].accessory === "visor") {
       addMesh(body, new THREE.BoxGeometry(0.58, 0.14, 0.1), trimMat, [0, 1.95, 0.4]);
     } else if (characters[kind].accessory === "spiky") {
