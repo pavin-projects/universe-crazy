@@ -1,4 +1,10 @@
 import * as THREE from "three";
+import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
+
+const bootScreen = document.querySelector("#boot-screen");
+bootScreen?.addEventListener("animationend", (event) => {
+  if (event.target === bootScreen && event.animationName === "boot-out") bootScreen.remove();
+});
 import { setOnlineListeners, initOnlineUi, restoreSession, isSignedIn, canPlayOnline, currentAccount, currentSkinId, hostOrJoinMatch, leaveMatch, sendOnlineState, sendOnlineHit, sendOnlineProjectile, reportOnlineResult, openAccountFor, fetchOnlineLeaderboard } from "./online.js";
 import { skinById } from "../shared/skins.js";
 import { swordForWins } from "../shared/swords.js";
@@ -292,10 +298,11 @@ function setRenderQuality(height, fps) {
 
 renderer.setPixelRatio(1);
 renderer.setSize(window.innerWidth, window.innerHeight);
-renderer.shadowMap.enabled = false;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.28;
+renderer.toneMappingExposure = 1.22;
 canvasRoot.append(renderer.domElement);
 renderer.domElement.setAttribute("role", "img");
 renderer.domElement.setAttribute("aria-label", "Game scene. Keyboard controls activate after starting a match.");
@@ -315,10 +322,18 @@ const camera = new THREE.PerspectiveCamera(42, window.innerWidth / window.innerH
 camera.position.set(0, 10.8, 25.5);
 camera.lookAt(0, 1.4, 0);
 
-scene.add(new THREE.HemisphereLight("#c9d8ff", "#1c1a2e", 2.35));
-const keyLight = new THREE.DirectionalLight("#fff1d1", 3.6);
+scene.add(new THREE.HemisphereLight("#c9d8ff", "#1c1a2e", 1.6));
+const pmremGenerator = new THREE.PMREMGenerator(renderer);
+scene.environment = pmremGenerator.fromScene(new RoomEnvironment(), 0.04).texture;
+scene.environmentIntensity = 0.45;
+pmremGenerator.dispose();
+const keyLight = new THREE.DirectionalLight("#fff1d1", 3.2);
 keyLight.position.set(-5, 11, 8);
-keyLight.castShadow = false;
+keyLight.castShadow = true;
+keyLight.shadow.mapSize.set(1024, 1024);
+keyLight.shadow.bias = -0.0008;
+keyLight.shadow.normalBias = 0.03;
+Object.assign(keyLight.shadow.camera, { left: -24, right: 24, top: 24, bottom: -24, near: 1, far: 60 });
 scene.add(keyLight);
 
 const rimLight = new THREE.DirectionalLight("#7fd8ff", 1.45);
@@ -662,7 +677,7 @@ const characters = {
   larry: {
     name: "Larry",
     tagline: "Steady • Cool • Tough",
-    icon: "🧢",
+    icon: "🦷",
     rarity: "Uncommon",
     dropChance: 0.3,
     palette: { primary: "#1f2129", dark: "#08090d", trim: "#e0b84a", accent: "#74d4ff" },
@@ -833,7 +848,7 @@ const characters = {
   fred: {
     name: "Fred",
     tagline: "Teeth • Chomp • Walking",
-    icon: "🦷",
+    icon: "🧢",
     rarity: "Uncommon",
     dropChance: 0.3,
     palette: { primary: "#f26b8a", dark: "#381421", trim: "#ffffff", accent: "#63b3ff" },
@@ -1446,16 +1461,35 @@ const secretTheme = {
   floor: "#1d142b", trim: "#873f83", glow: "#ff4f8d", portal: "#bd48ff"
 };
 
+let grainTexture = null;
+function getGrainTexture() {
+  if (grainTexture) return grainTexture;
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = 256;
+  const ctx = canvas.getContext("2d");
+  const image = ctx.createImageData(256, 256);
+  for (let i = 0; i < image.data.length; i += 4) {
+    const v = 110 + Math.random() * 90;
+    image.data[i] = image.data[i + 1] = image.data[i + 2] = v;
+    image.data[i + 3] = 255;
+  }
+  ctx.putImageData(image, 0, 0);
+  grainTexture = new THREE.CanvasTexture(canvas);
+  grainTexture.wrapS = grainTexture.wrapT = THREE.RepeatWrapping;
+  grainTexture.repeat.set(2, 2);
+  return grainTexture;
+}
+
 function material(color, roughness = 0.55, metalness = 0.05, extra = {}) {
-  return new THREE.MeshStandardMaterial({ color, roughness, metalness, ...extra });
+  return new THREE.MeshStandardMaterial({ color, roughness, metalness, bumpMap: getGrainTexture(), bumpScale: 0.015, ...extra });
 }
 
 function addMesh(parent, geometry, mat, position, scale = null) {
   const mesh = new THREE.Mesh(geometry, mat);
   mesh.position.set(...position);
   if (scale) mesh.scale.set(...scale);
-  mesh.castShadow = false;
-  mesh.receiveShadow = false;
+  mesh.castShadow = true;
+  mesh.receiveShadow = true;
   parent.add(mesh);
   if (parent === arena) {
     geometry.computeBoundingSphere();
