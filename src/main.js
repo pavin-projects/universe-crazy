@@ -846,8 +846,8 @@ const characters = {
     openingLine: "From the shadows..."
   },
   fred: {
-    name: "Fred",
-    tagline: "Teeth • Chomp • Walking",
+    name: "Greg",
+    tagline: "Crow • Top Hat • Mask",
     icon: "🐦‍⬛",
     rarity: "Uncommon",
     dropChance: 0.3,
@@ -2630,11 +2630,13 @@ function createFighterVisual(kind) {
       addMesh(body, new THREE.CylinderGeometry(0.36, 0.38, 0.6, 18), hatMat, [0, 2.8, 0.22]);
       addMesh(body, new THREE.CylinderGeometry(0.385, 0.385, 0.09, 18), trimMat, [0, 2.6, 0.22]);
     } else if (characters[kind].accessory === "windup") {
-      // Brass wind-up gear and key on the side of the jaw
+      // Brass wind-up gears and keys on each side of the jaw
       const brassMat = material("#d9a441", 0.35, 0.6);
       for (const side of [-1, 1]) {
-        const gear = addMesh(body, new THREE.TorusGeometry(0.2, 0.05, 8, 16), brassMat, [side * 0.62, 1.3, 0]);
-        gear.rotation.y = Math.PI / 2;
+        for (const [gy, gz] of [[1.3, 0], [1.05, 0.22], [1.05, -0.22]]) {
+          const gear = addMesh(body, new THREE.TorusGeometry(0.16, 0.045, 8, 16), brassMat, [side * 0.62, gy, gz]);
+          gear.rotation.y = Math.PI / 2;
+        }
         addMesh(body, new THREE.CylinderGeometry(0.03, 0.03, 0.3, 8), brassMat, [side * 0.62, 1.55, 0]);
       }
     } else if (characters[kind].accessory === "visor") {
