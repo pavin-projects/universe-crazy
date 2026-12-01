@@ -672,7 +672,7 @@ const characters = {
     accessory: "tophat",
     special: "dash",
     specialName: "Power Dash",
-    specialDescription: "Charges straight into the nearest rival.",
+    specialDescription: "Dashes forward, speeding up. The longer the run, the harder the hit.",
     openingLine: "Let's do this!"
   },
   bob: {
@@ -2244,14 +2244,18 @@ function createFighterVisual(kind) {
   if (characters[kind].build === "crow") {
     // Crow: hunched teardrop body, black plumage, and a mask that covers the whole beak and face
     const featherMat = material(palette.primary, 0.78, 0.04);
-    const maskMat = material(palette.dark, 0.5, 0.05);
+    const maskMat = material("#ddd6c2", 0.55, 0.05);
+    const lensMat = material("#0b0c10", 0.4, 0.1);
     const legMat = material("#6b5a3e", 0.5, 0.04);
     const glowMat = material("#ffd27a", 0.3, 0.02, { emissive: "#ffd27a", emissiveIntensity: 0.9 });
     addMesh(body, latheFromKeys([[0, 0.42], [0.3, 0.6], [0.44, 0.9], [0.46, 1.16], [0.36, 1.4], [0.2, 1.52], [0, 1.56]]), featherMat, [0, 0, 0]).rotation.x = 0.25;
     addMesh(body, new THREE.SphereGeometry(0.42, 16, 12), featherMat, [0, 1.95, 0.22]);
-    addMesh(body, new THREE.SphereGeometry(0.36, 16, 12), maskMat, [0, 1.92, 0.5], [1, 0.85, 0.55]);
+    // Pale plague-doctor style mask covering the whole front of the face, with a long beak
+    addMesh(body, new THREE.SphereGeometry(0.45, 18, 14, Math.PI / 2 - 1.25, 2.5, 0.55, 2.1), maskMat, [0, 1.95, 0.22]);
+    addMesh(body, new THREE.ConeGeometry(0.11, 0.45, 8), maskMat, [0, 1.86, 0.8]).rotation.x = Math.PI / 2;
     for (const side of [-1, 1]) {
-      addBlinkingEye(new THREE.SphereGeometry(0.06, 9, 8), glowMat, [side * 0.14, 1.98, 0.7]);
+      addMesh(body, new THREE.SphereGeometry(0.1, 12, 10), lensMat, [side * 0.16, 1.98, 0.6]);
+      addBlinkingEye(new THREE.SphereGeometry(0.055, 9, 8), glowMat, [side * 0.16, 1.98, 0.68]);
       animatedLimbs.push(createLimb(body, palette, side * 0.36, 1.25, -0.02, 0.62, 0.13, side * -0.35));
       animatedLimbs.push(createLimb(body, { primary: "#6b5a3e", trim: "#6b5a3e", accent: "#6b5a3e" }, side * 0.16, 0.42, 0.04, 0.5, 0.05, side * 0.04));
       addMesh(body, new THREE.BoxGeometry(0.12, 0.05, 0.24), legMat, [side * 0.16, 0.06, 0.12]);
@@ -3522,11 +3526,8 @@ const uniqueSpecialMechanics = {
   mrstar: (f) => [-2, -1, 0, 1, 2].forEach((s) => launchProjectile(f, { shape: "star", color: "#ffd646", emissive: "#ff9b3d", radius: 0.2, speed: 12, life: 1.4, damage: 5.5, force: 3.2, vz: s * 1.9 })),
   stubby: (f, b, p) => spawnPogoBounce(f, "#ff9642", 9 * p * b, 4.6),
   stickman: (f) => launchProjectile(f, { color: "#72e8ff", emissive: "#ffcf66", radius: 0.24, speed: 13.5, life: 1.9, damage: 10.5, force: 4.5, boomerang: true }),
-  larry: (f, b, p) => {
-    f.vx = f.facing * 13;
-    f.vy = 4.2;
-    const t = nearestOpponent(f);
-    if (t && Math.hypot(t.x - f.x, t.z - f.z) < 3.2) hitTarget(f, t, 12.5 * p * b, 6.2);
+  larry: (f, b) => {
+    f.dash = { timer: 0.9, startX: f.x, startZ: f.z, dir: f.facing, boost: b };
     spawnAbilityRing(f, "#74d4ff", 0.32);
   },
   bob: (f) => { f.vy = 7.5; applyAreaAbility(f, { radius: 4.2, damage: 15, force: 7.8, color: "#ffaa44" }); },
@@ -3651,6 +3652,24 @@ const uniqueSpecialMechanics = {
   gusty: (f) => [-1, 1].forEach((s) => launchProjectile(f, { shape: "wave", color: "#d4c4ff", emissive: "#ffe066", radius: 0.5, speed: 10, life: 1.5, damage: 10, force: 6.2, offsetZ: s * 0.5 })),
   entity: (f) => applyAreaAbility(f, { radius: 5.0, damage: 15, force: 6.5, color: "#b774ff", pull: true })
 };
+
+// Dash keeps speeding up the longer it runs; the hit it lands scales with the distance covered
+function updateDash(fighter, delta) {
+  const dash = fighter.dash;
+  dash.timer -= delta;
+  const distance = Math.hypot(fighter.x - dash.startX, fighter.z - dash.startZ);
+  fighter.vx = dash.dir * (12 + distance * 1.4);
+  const t = nearestOpponent(fighter);
+  if (t && Math.hypot(t.x - fighter.x, t.z - fighter.z) < 1.8) {
+    const reach = THREE.MathUtils.clamp(distance / 6, 0.3, 1.8);
+    const damage = Math.min(24, (4 + distance * 2.6) * reach * dash.boost * characters[fighter.kind].power);
+    hitTarget(fighter, t, damage, 4 + distance * 0.9);
+    spawnAbilityRing(fighter, "#74d4ff", 0.3);
+    fighter.dash = null;
+  } else if (dash.timer <= 0) {
+    fighter.dash = null;
+  }
+}
 
 function useSpecialAbility(fighter) {
   const character = characters[fighter.kind];
@@ -4059,6 +4078,7 @@ function updateFighter(fighter, index, delta, elapsed) {
   fighter.slipTimer = Math.max(0, fighter.slipTimer - delta);
   fighter.powerBoost = Math.max(0, fighter.powerBoost - delta);
   if (fighter.respawn > 0) {
+    fighter.dash = null;
     fighter.respawn -= delta;
     if (fighter.falling) {
       fighter.knockoutElapsed += delta;
@@ -4112,6 +4132,7 @@ function updateFighter(fighter, index, delta, elapsed) {
   }
 
   if (!portalIntroActive && fighter.slipTimer <= 0) readInput(fighter, index, delta);
+  if (fighter.dash) updateDash(fighter, delta);
   if (fighter.respawn > 0) return;
   const wasGrounded = fighter.grounded;
   const previousY = fighter.y;
