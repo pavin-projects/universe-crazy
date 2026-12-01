@@ -684,7 +684,6 @@ const characters = {
     speed: 6.5,
     power: 1.05,
     build: "teeth",
-    accessory: "windup",
     special: "dash",
     specialName: "Power Dash",
     specialDescription: "Dashes forward, speeding up. The longer the run, the harder the hit.",
@@ -2138,7 +2137,8 @@ function createLimb(parent, palette, x, y, z, length, radius, rotationZ = 0) {
     [0, -jointOffset, 0]
   );
   const jointMaterial = material(palette.trim, 0.32, 0.22, { emissive: palette.accent, emissiveIntensity: 0.12 });
-  addMesh(pivot, new THREE.SphereGeometry(radius * 0.92, 10, 8), jointMaterial, [0, 0, 0]);
+  const hipMaterial = palette.silver ? material(palette.silver, 0.22, 0.6) : jointMaterial;
+  addMesh(pivot, new THREE.SphereGeometry(radius * 0.92, 10, 8), hipMaterial, [0, 0, 0]);
   addMesh(
     pivot,
     new THREE.SphereGeometry(radius * 0.92, 10, 8),
@@ -2606,17 +2606,25 @@ function createFighterVisual(kind) {
       body.clear();
       const toothMat = material("#ffffff", 0.18, 0.05);
       const gumMat = material(palette.primary, 0.42, 0.06);
-      // Lower & upper jaw gums (walking pair of teeth with legs!)
+      // Red torso under the jaw so Larry reads as a full character, not a floating set of teeth
+      addMesh(body, new THREE.CapsuleGeometry(0.36, 0.34, 6, 14), gumMat, [0, 0.92, 0], [1, 1, 0.9]);
+      // Lower gums stay fixed; the upper jaw and upper teeth hang from a hinge so they can clank
       addMesh(body, new THREE.SphereGeometry(0.56, 18, 12, 0, Math.PI * 2, Math.PI * 0.5, Math.PI * 0.5), gumMat, [0, 1.16, 0], [1.1, 0.78, 1.05]);
-      const upperJaw = addMesh(body, new THREE.SphereGeometry(0.56, 18, 12, 0, Math.PI * 2, 0, Math.PI * 0.5), gumMat, [0, 1.42, -0.04], [1.1, 0.78, 1.05]);
-      upperJaw.rotation.x = -0.18;
+      const jaw = new THREE.Group();
+      jaw.position.set(0, 1.3, -0.04);
+      body.add(jaw);
+      const upperGum = addMesh(jaw, new THREE.SphereGeometry(0.56, 18, 12, 0, Math.PI * 2, 0, Math.PI * 0.5), gumMat, [0, 0.12, 0], [1.1, 0.78, 1.05]);
+      upperGum.rotation.x = -0.18;
       addMesh(body, new THREE.BoxGeometry(0.75, 0.14, 0.55), darkMat, [0, 1.24, 0.04]);
       for (const tx of [-0.34, -0.17, 0, 0.17, 0.34]) {
         addMesh(body, new THREE.BoxGeometry(0.13, 0.19, 0.12), toothMat, [tx, 1.19, 0.45]);
-        addMesh(body, new THREE.BoxGeometry(0.13, 0.19, 0.12), toothMat, [tx, 1.38, 0.44]);
+        addMesh(jaw, new THREE.BoxGeometry(0.13, 0.19, 0.12), toothMat, [tx, 0.08, 0.48]);
       }
+      body.userData.jaw = jaw;
+      // White joints with silver hips, white knees and ankles
+      const silverPalette = { primary: "#f4f4f0", trim: "#ffffff", accent: "#c9ced6", silver: "#aab2bd" };
       for (const side of [-1, 1]) {
-        animatedLimbs.push(createLimb(body, { primary: palette.trim, trim: palette.accent, accent: palette.accent }, side * 0.24, 0.42, 0, 0.44, 0.14, side * 0.04));
+        animatedLimbs.push(createLimb(body, silverPalette, side * 0.24, 0.42, 0, 0.44, 0.14, side * 0.04));
         addMesh(body, new THREE.BoxGeometry(0.32, 0.16, 0.44), darkMat, [side * 0.24, 0.11, 0.1]);
       }
     }
@@ -2625,20 +2633,8 @@ function createFighterVisual(kind) {
       addMesh(body, new THREE.SphereGeometry(0.41, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.5), trimMat, [0, 2.0, 0]);
       addMesh(body, new THREE.BoxGeometry(0.48, 0.06, 0.34), trimMat, [0, 2.04, 0.32]);
     } else if (characters[kind].accessory === "tophat") {
-      const hatMat = material("#14161c", 0.28, 0.35);
-      addMesh(body, new THREE.CylinderGeometry(0.56, 0.56, 0.07, 20), hatMat, [0, 2.43, 0.22]);
-      addMesh(body, new THREE.CylinderGeometry(0.36, 0.38, 0.6, 18), hatMat, [0, 2.8, 0.22]);
-      addMesh(body, new THREE.CylinderGeometry(0.385, 0.385, 0.09, 18), trimMat, [0, 2.6, 0.22]);
-    } else if (characters[kind].accessory === "windup") {
-      // Brass wind-up gears and keys on each side of the jaw
-      const brassMat = material("#d9a441", 0.35, 0.6);
-      for (const side of [-1, 1]) {
-        for (const [gy, gz] of [[1.3, 0], [1.05, 0.22], [1.05, -0.22]]) {
-          const gear = addMesh(body, new THREE.TorusGeometry(0.16, 0.045, 8, 16), brassMat, [side * 0.62, gy, gz]);
-          gear.rotation.y = Math.PI / 2;
-        }
-        addMesh(body, new THREE.CylinderGeometry(0.03, 0.03, 0.3, 8), brassMat, [side * 0.62, 1.55, 0]);
-      }
+      addMesh(body, new THREE.CylinderGeometry(0.5, 0.5, 0.06, 18), darkMat, [0, 2.36, 0.02]);
+      addMesh(body, new THREE.CylinderGeometry(0.32, 0.34, 0.5, 16), darkMat, [0, 2.63, 0.02]);
     } else if (characters[kind].accessory === "visor") {
       addMesh(body, new THREE.BoxGeometry(0.58, 0.14, 0.1), trimMat, [0, 1.95, 0.4]);
     } else if (characters[kind].accessory === "spiky") {
@@ -4391,8 +4387,26 @@ function animateFighterBody(fighter, elapsed) {
   if (attackStyle === "bite") body.rotation.x += swing * 0.5;
   if (attackStyle === "roll") body.rotation.z += swing * fighter.facing * 0.6;
   if (attackStyle === "stomp") body.position.y -= swing * 0.15;
+  const calm = fighter.attackPose <= 0 && fighter.kickPose <= 0 && fighter.poseTimer <= 0 && fighter.slipTimer <= 0 && fighter.grounded;
+  if (calm) applyIdleFlourish(body, characters[fighter.kind].build, elapsed, movement, fighter.cpuThinkTime);
+  const jaw = body.userData.jaw;
+  if (jaw) {
+    // Larry's teeth snap open and shut while he walks, like a clanking wind-up toy
+    const chatter = movement > 0.05 ? Math.pow(0.5 + 0.5 * Math.sin(elapsed * (9 + movement * 14)), 4) * movement : 0;
+    jaw.rotation.x = -chatter * 0.34;
+  }
   animateBlink(fighter.visual, elapsed);
   fighter.visual.visible = fighter.invulnerable <= 0 || Math.floor(elapsed * 12) % 2 === 0;
+}
+
+// Each body build gets its own resting motion so fighters don't all idle the same way
+function applyIdleFlourish(body, build, elapsed, movement, think) {
+  const still = 1 - movement;
+  if (build === "crow") body.rotation.z += Math.sin(elapsed * 1.6 + think) * 0.07 * still;
+  else if (build === "bumble") body.position.y += Math.abs(Math.sin(elapsed * 2.4)) * 0.1 * still;
+  else if (build === "skeleton") body.rotation.z += Math.sin(elapsed * 23) * 0.025 * still;
+  else if (build === "alien") body.rotation.z += Math.sin(elapsed * 2.8 + think) * 0.09 * still;
+  else if (build === "robot") body.rotation.y += Math.round(Math.sin(elapsed * 1.2)) * 0.12 * still;
 }
 
 // Remote fighters are driven by snapshots from the opponent's client; their owner decides hits, knockouts, and stocks.
@@ -5060,7 +5074,6 @@ function createExploreWorld() {
     const host = planets[index];
     const offset = new THREE.Vector3(Math.cos(index * 1.7), 0.35, Math.sin(index * 1.7)).normalize().multiplyScalar(host.radius + 14);
     const center = host.center.clone().add(offset);
-    const destination = planets[(index + 7) % planets.length];
     const hole = new THREE.Group();
     hole.position.copy(center);
     addMesh(hole, blackHoleCoreGeometry, blackHoleCore, [0, 0, 0]);
@@ -5073,8 +5086,7 @@ function createExploreWorld() {
       disk,
       center,
       pullRadius: 16,
-      eventRadius: 2.2,
-      exit: destination.center.clone().add(new THREE.Vector3(0, destination.radius + 6, 0))
+      eventRadius: 2.2
     });
   }
 
@@ -5221,16 +5233,22 @@ function updateExploreBlackHoles(world, delta) {
     const toCenter = hole.center.clone().sub(world.position);
     const distance = toCenter.length();
     if (distance > hole.pullRadius) return;
-    if (world.blackHoleCooldown <= 0 && distance < hole.eventRadius + 1) {
-      world.previousPosition.copy(hole.exit);
-      world.position.copy(hole.exit);
+    if (distance < hole.eventRadius + 1) {
+      const outward = toCenter.clone().multiplyScalar(-1).normalize();
+      world.position.copy(hole.center).addScaledVector(outward, hole.eventRadius + 3);
+      world.previousPosition.copy(world.position);
       world.velocity.set(0, 0, 0);
-      world.blackHoleCooldown = 2;
-      world.hull = Math.min(100, world.hull + 4);
+      world.cameraSnap = true;
+      if (world.blackHoleCooldown <= 0) {
+        world.blackHoleCooldown = 1.5;
+        world.hull = Math.max(0, world.hull - 12);
+        world.hurtTimer = 0.6;
+      }
       return;
     }
-    const pull = (1 - distance / hole.pullRadius) * 14 * delta;
+    const pull = (1 - distance / hole.pullRadius) * 5 * delta;
     world.velocity.addScaledVector(toCenter.normalize(), pull);
+    if (world.velocity.length() > 22) world.velocity.setLength(22);
   });
 }
 
@@ -5718,6 +5736,10 @@ function updateExplore(delta) {
   }
 
   world.camPos.lerp(exploreChaseTarget(world), 1 - Math.exp(-8 * delta));
+  if (world.cameraSnap) {
+    world.camPos.copy(exploreChaseTarget(world));
+    world.cameraSnap = false;
+  }
   pullCameraOutOfPlanets(world.camPos, world.position, world.planets);
   camera.clearViewOffset();
   camera.up.copy(world.up);
