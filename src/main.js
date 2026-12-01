@@ -437,6 +437,8 @@ function saveUnlockedFighters() {
 let entityUnlocked = readEntityUnlock();
 const unlockedFighters = readUnlockedFighters();
 const starterCharacterIds = ["bumble", "robot", "nova", "titan", "glitch", "tide", "frog", "dinosaur", "monkey", "lizard", "sandpiper", "frostling", "wraith", "pinwheel", "shellbeetle", "gusty"];
+// Christmas fighters only join the roster during December
+const christmasCharacterIds = new Date().getMonth() === 11 ? ["elf", "snowman"] : [];
 const unlockableCharacterIds = [
   "ghost", "mrstar", "stubby", "stickman", "larry", "bob", "michael", "rand",
   "robert", "bopper", "pewstickman", "liz", "cindy", "munchy", "cryptokin",
@@ -445,7 +447,8 @@ const unlockableCharacterIds = [
   "astroduck", "cyberninja", "slimeking", "rocketpup", "magmaorb", "clockwork",
   "cosmicowl", "neonpanda", "piratebones", "cactusjack", "bubblepop", "laserbear",
   "turbosnail", "voltbunny", "goldenknight", "cheesewizard", "discoagent", "ironbeaver",
-  "starjelly", "cometkid", "spookybat", "megatoad",   "galaxydragon", "omegabot", "polar"
+  "starjelly", "cometkid", "spookybat", "megatoad",   "galaxydragon", "omegabot", "polar",
+  ...christmasCharacterIds
 ];
 const regularCharacterIds = [...starterCharacterIds, ...unlockableCharacterIds];
 let matchTime = 180;
@@ -893,7 +896,7 @@ const characters = {
     name: "Secret Cartoon Guy",
     tagline: "Retro • Inked • Rubber-Hose",
     icon: "🎬",
-    rarity: "Secret",
+    rarity: "Myth",
     dropChance: 0.025,
     palette: { primary: "#1b1c24", dark: "#0a0a0f", trim: "#ffffff", accent: "#ffdf6b" },
     speed: 7.6,
@@ -904,11 +907,43 @@ const characters = {
     specialDescription: "Drops a cartoon anvil straight onto a rival.",
     openingLine: "That's all, folks!"
   },
+  elf: {
+    name: "Jingle Elf",
+    tagline: "Festive • Tiny • Christmas Only",
+    icon: "🎄",
+    rarity: "Christmas",
+    dropChance: 0.2,
+    palette: { primary: "#1f7a3a", dark: "#0f2a1a", trim: "#d62828", accent: "#ffd166" },
+    speed: 7.4,
+    power: 0.95,
+    build: "bumble",
+    accessory: "cap",
+    special: "sting",
+    specialName: "Candy Cane Sting",
+    specialDescription: "Fires a festive candy-cane bolt.",
+    openingLine: "Ho ho hop!"
+  },
+  snowman: {
+    name: "Frosty Gent",
+    tagline: "Snowy • Stout • Christmas Only",
+    icon: "⛄",
+    rarity: "Christmas",
+    dropChance: 0.2,
+    palette: { primary: "#eef4ff", dark: "#1b1f2a", trim: "#ff8c1a", accent: "#9fd8ff" },
+    speed: 5.9,
+    power: 1.2,
+    build: "bumble",
+    accessory: "tophat",
+    special: "sting",
+    specialName: "Snowball Sting",
+    specialDescription: "Hurls a chilly snowball bolt.",
+    openingLine: "Brrr, let's play!"
+  },
   lostapple: {
     name: "Lost Apple",
     tagline: "Crunchy • Tart • Lost in Space",
     icon: "🍎",
-    rarity: "Secret",
+    rarity: "Myth",
     dropChance: 0.025,
     palette: { primary: "#e03131", dark: "#3b170e", trim: "#74c947", accent: "#ffe082" },
     speed: 6.9,
@@ -2633,8 +2668,11 @@ function createFighterVisual(kind) {
       addMesh(body, new THREE.SphereGeometry(0.41, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.5), trimMat, [0, 2.0, 0]);
       addMesh(body, new THREE.BoxGeometry(0.48, 0.06, 0.34), trimMat, [0, 2.04, 0.32]);
     } else if (characters[kind].accessory === "tophat") {
-      addMesh(body, new THREE.CylinderGeometry(0.5, 0.5, 0.06, 18), darkMat, [0, 2.36, 0.02]);
-      addMesh(body, new THREE.CylinderGeometry(0.32, 0.34, 0.5, 16), darkMat, [0, 2.63, 0.02]);
+      // Charcoal hat with a gold band; near-black material vanished against the dark space background
+      const hatMat = material("#2b2f3a", 0.4, 0.2, { emissive: "#9a7420", emissiveIntensity: 0.4 });
+      addMesh(body, new THREE.CylinderGeometry(0.5, 0.5, 0.06, 18), hatMat, [0, 2.4, 0.02]);
+      addMesh(body, new THREE.CylinderGeometry(0.32, 0.34, 0.5, 16), hatMat, [0, 2.67, 0.02]);
+      addMesh(body, new THREE.CylinderGeometry(0.345, 0.345, 0.09, 16), trimMat, [0, 2.5, 0.02]);
     } else if (characters[kind].accessory === "visor") {
       addMesh(body, new THREE.BoxGeometry(0.58, 0.14, 0.1), trimMat, [0, 1.95, 0.4]);
     } else if (characters[kind].accessory === "spiky") {
