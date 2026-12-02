@@ -10,7 +10,7 @@ import { skinById } from "../shared/skins.js";
 import { swordForWins } from "../shared/swords.js";
 import { segmentSphereHitTime, segmentCrossesGate } from "./collision.js";
 import { readFlightInput } from "./flight.js";
-import { createHiddenGame } from "./hidden-game.js";
+import { createHiddenGame } from "./hidden-realm-3d.js";
 import { explorePayout, battlePayout, upgradeCost, canUpgrade, upgradeMultipliers, sellValue, insertRanked, fastestClearBetter, addWinToTally, tallyToRanking, voxelizePixels, MAX_UPGRADE_LEVEL, VOXEL_GRID } from "./progression.js";
 
 let onlineSendTimer = 0;
@@ -3894,7 +3894,7 @@ function updateHiddenCutscene(delta) {
   })));
 }
 
-function finishHiddenGlitch(result) {
+function finishHiddenGlitch(result, repaired) {
   hiddenGameOpen = false;
   keys.clear();
   hiddenCrewFighters.forEach((fighter) => {
@@ -3910,16 +3910,16 @@ function finishHiddenGlitch(result) {
   });
   hiddenCrewFighters = [];
   const fighter = fighters[0];
-  if (result === "repaired") {
+  if (repaired) {
     hangar.coins += HIDDEN_REPAIR_REWARD;
     saveHangar();
     updateCoinLabels();
   }
   if (!fighter) return;
   const message = {
-    repaired: "Ship repaired! +1T coins",
-    caught: "It caught you!",
-    escaped: "Back to the arena.",
+    escaped: "Ship repaired! +1T coins. Back to the arena.",
+    caught: repaired ? "Ship repaired! +1T coins. It caught you!" : "It caught you!",
+    exit: "Back to the arena.",
   }[result] || "Back to the arena.";
   createSpeechBubble(fighter, message);
 }
@@ -5997,7 +5997,10 @@ function frame(timestamp = 0) {
     return;
   }
   if (hiddenGameOpen) {
-    if (hiddenCutscene) updateHiddenCutscene(Math.min(clock.getDelta(), 1 / 30));
+    if (hiddenCutscene) {
+      updateHiddenCutscene(Math.min(clock.getDelta(), 1 / 30));
+      if (!graphicsContextLost) renderer.render(scene, camera);
+    }
     animationFrame = requestAnimationFrame(frame);
     return;
   }
