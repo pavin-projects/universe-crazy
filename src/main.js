@@ -486,8 +486,8 @@ const characters = {
     speed: 5.8,
     power: 1.25,
     special: "dash",
-    specialName: "Turbo Dash",
-    specialDescription: "Rocket forward and ram the closest rival."
+    specialName: "Coffee Rush",
+    specialDescription: "Chugs a coffee and sprints; bash a rival and coffee splashes everywhere."
   },
   nova: {
     name: "Nova Fox",
@@ -3521,8 +3521,8 @@ const coffeeSlipRadius = 0.95;
 
 function spawnCoffeeSpill(fighter) {
   if (coffeeSpills.length >= coffeeSpillLimit) removeCoffeeSpill(coffeeSpills[0]);
-  const material = new THREE.MeshStandardMaterial({ color: "#4a2a14", roughness: 0.08, metalness: 0.25, transparent: true, opacity: 0.9 });
-  const mesh = addMesh(arena, new THREE.CircleGeometry(coffeeSlipRadius, 24), material, [fighter.x, 0.03, fighter.z]);
+  const material = new THREE.MeshStandardMaterial({ color: "#4a2a14", roughness: 0.08, metalness: 0.25, transparent: true, opacity: 0.9, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+  const mesh = addMesh(arena, new THREE.CircleGeometry(coffeeSlipRadius, 24), material, [fighter.x, 0.06, fighter.z]);
   mesh.rotation.x = -Math.PI / 2;
   coffeeSpills.push({ mesh, material, x: fighter.x, z: fighter.z, life: coffeeSpillLife });
 }
@@ -3558,11 +3558,11 @@ function updateCoffeeSpills(delta) {
 const uniqueSpecialMechanics = {
   polar: (f) => spawnCoffeeSpill(f),
   bumble: (f) => launchProjectile(f, { color: "#ffe36f", emissive: "#ff9d35", speed: 15, damage: 10, force: 4.8 }),
-  robot: (f, b, p) => {
-    f.vx = f.facing * 14.5;
-    const t = nearestOpponent(f);
-    if (t && Math.hypot(t.x - f.x, t.z - f.z) < 3.4) hitTarget(f, t, 13 * p * b, 6.8);
-    spawnAbilityRing(f, "#53e9f4", 0.32);
+  elf: (f) => launchProjectile(f, { color: "#d62828", emissive: "#ffd166", radius: 0.26, speed: 13, life: 1.6, damage: 9, force: 4.6 }),
+  snowman: (f) => launchProjectile(f, { color: "#eef4ff", emissive: "#9fd8ff", radius: 0.3, speed: 11, life: 1.8, damage: 10, force: 5.0 }),
+  robot: (f, b) => {
+    f.dash = { timer: 1.6, startX: f.x, startZ: f.z, dir: f.facing, boost: b, coffee: true };
+    spawnAbilityRing(f, "#6b4226", 0.4);
   },
   nova: (f) => [-1, 0, 1].forEach((s) => launchProjectile(f, { shape: "star", color: "#ff9fea", emissive: "#bf5aff", radius: 0.22, speed: 11, life: 1.35, damage: 6.5, force: 3.6, vz: s * 2.8, offsetZ: s * 0.13 })),
   titan: (f) => applyAreaAbility(f, { radius: 3.9, damage: 14.5, force: 7.5, color: "#ff8b4c" }),
@@ -3744,6 +3744,12 @@ function updateDash(fighter, delta) {
     const reach = THREE.MathUtils.clamp(distance / 6, 0.3, 1.8);
     const damage = Math.min(24, (4 + distance * 2.6) * reach * dash.boost * characters[fighter.kind].power);
     hitTarget(fighter, t, damage, 4 + distance * 0.9);
+    if (dash.coffee) {
+      for (let i = 0; i < 3; i += 1) {
+        const angle = (i / 3) * Math.PI * 2 + distance;
+        spawnCoffeeSpill({ x: t.x + Math.cos(angle) * 1.4, z: t.z + Math.sin(angle) * 1.4 });
+      }
+    }
     spawnAbilityRing(fighter, "#74d4ff", 0.3);
     fighter.dash = null;
   } else if (dash.timer <= 0) {
@@ -3758,7 +3764,10 @@ function useSpecialAbility(fighter) {
   specialCameraFocus = { fighter, timer: specialCameraDuration };
   const boost = fighter.powerBoost > 0 ? 1.7 : 1;
   const handler = uniqueSpecialMechanics[fighter.kind];
-  if (!handler) throw new Error(`Unknown special ability for ${character.name}.`);
+  if (!handler) {
+    console.warn(`No special handler for ${character.name}; skipping special.`);
+    return;
+  }
   handler(fighter, boost, character.power);
 }
 
@@ -4988,8 +4997,9 @@ function createExploreWorld() {
 
   const ship = new THREE.Group();
   group.add(ship);
-  const palette = characters[selectedFighter].palette;
-  ship.add(buildSpaceshipVisual({ body: palette.primary, trim: palette.trim, dark: palette.dark }, 1));
+  const fighterVisual = createFighterVisual(selectedFighter);
+  fighterVisual.scale.setScalar(0.8);
+  ship.add(fighterVisual);
   const thruster = addMesh(ship, new THREE.SphereGeometry(0.32, 10, 8), material("#4ce9ff", 0.2, 0, { emissive: "#4ce9ff", emissiveIntensity: 1.6 }), [0, 0, -1.9]);
   const exhaust = addMesh(ship, new THREE.ConeGeometry(0.3, 3, 8), new THREE.MeshBasicMaterial({
     color: "#4ce9ff", transparent: true, opacity: 0.35, depthWrite: false, blending: THREE.AdditiveBlending
@@ -5917,7 +5927,7 @@ function refreshUnlockUI() {
     const unlocked = isFighterUnlocked(kind);
     card.classList.toggle("locked", !unlocked);
     const indicator = card.querySelector(".pick-indicator");
-    if (indicator) indicator.textContent = unlocked ? "✓" : "🔒";
+    if (indicator) indicator.textContent = unlocked ? "✓" : `🔒 ${characters[kind]?.rarity ?? "Locked"}`;
   });
 }
 
