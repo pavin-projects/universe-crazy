@@ -10,6 +10,7 @@ import { skinById } from "../shared/skins.js";
 import { swordForWins } from "../shared/swords.js";
 import { segmentSphereHitTime, segmentCrossesGate } from "./collision.js";
 import { readFlightInput } from "./flight.js";
+import { createHiddenGame } from "./hidden-game.js";
 import { explorePayout, battlePayout, upgradeCost, canUpgrade, upgradeMultipliers, sellValue, insertRanked, fastestClearBetter, addWinToTally, tallyToRanking, voxelizePixels, MAX_UPGRADE_LEVEL, VOXEL_GRID } from "./progression.js";
 
 let onlineSendTimer = 0;
@@ -366,6 +367,11 @@ const arenaPlanets = [];
 const galaxyBattlePlatforms = {};
 let portalDisc;
 let portalRings = [];
+let portalGroup = null;
+const GLITCH_WINDOW = 4;
+const HIDDEN_PORTAL_RADIUS = 2.4;
+let hiddenGameOpen = false;
+const hiddenGame = createHiddenGame({ onExit: finishHiddenGlitch });
 let fighterPreview = null;
 let secretPowerUp = null;
 let battleMode = "explore";
@@ -1819,6 +1825,7 @@ function createPortal() {
   const portal = new THREE.Group();
   portal.position.set(0, 2.85, -5.45);
   arena.add(portal);
+  portalGroup = portal;
 
   const frame = addMesh(portal, new THREE.TorusGeometry(1.78, 0.16, 20, 96), material("#9882ff", 0.2, 0.48, { emissive: "#5c47ff", emissiveIntensity: 1.25 }), [0, 0, 0]);
   frame.castShadow = false;
@@ -2007,6 +2014,7 @@ function createArena(index = arenaIndex) {
   realmBackdrop.clear();
   portalRings = [];
   portalDisc = null;
+  portalGroup = null;
   secretSeal = null;
   arenaPlanets.length = 0;
   arenaSurfaces.length = 0;
@@ -2940,7 +2948,18 @@ function clearFighters() {
   cameraShake = 0;
 }
 
+function updateBossBar() {
+  const bar = document.querySelector("#boss-bar");
+  const boss = battleMode === "coop" ? fighters.find((item) => item.team === "boss") : null;
+  bar.hidden = !boss;
+  if (!boss) return;
+  bar.querySelector(".boss-bar-fill").style.width = `${boss.eliminated ? 0 : boss.hp}%`;
+  bar.querySelector(".boss-bar-track").setAttribute("aria-valuenow", String(Math.ceil(boss.hp)));
+  document.querySelector("#boss-bar-value").textContent = boss.eliminated ? "DOWN" : `${Math.ceil(boss.hp)}% · ${boss.stocks} lives`;
+}
+
 function updateHud() {
+  updateBossBar();
   if (fighters.length < 2) return;
   const panels = [
     { panel: "#player-one-panel", name: "#player-one-name", damage: "#player-one-damage", hp: "#player-one-hp", stocks: "#player-one-stocks" },
@@ -2990,9 +3009,11 @@ function updateControlsHint() {
     ? "Flight: A/D or ←/→ turn · Q/E strafe · W/↑ thrust · S/↓ reverse · R/F pitch · Space rise · C descend · Shift or K boost · J fire · Alt+A/D orbit camera · Alt+W/S zoom · Drag mouse to orbit · Wheel to zoom · Touch: joystick to turn/thrust, buttons to rise, fire, boost or descend · find Entity.exe on the minimap"
     : battleMode === "split"
       ? "Split-screen 1v1: P1 WASD move · Space jump · J fight · K special | P2 Arrows move · Right Ctrl jump · Enter fight · Right Shift special"
-      : battleMode === "cpu"
-        ? `Solo vs. 5 CPUs: WASD move · Space jump · J fight · K: ${characters[selectedFighter].specialName}`
-        : `Local 4-player: P1 WASD/J · P2 Arrows/Enter · P3 TFGH/Y · P4 Numpad · Crouch: C / R-Ctrl / B / Num3 · Specials: ${localSpecials}`;
+      : battleMode === "coop"
+        ? `Co-op boss: you + 2 AI allies vs Entity.exe · WASD move · Space jump · J fight · K: ${characters[selectedFighter].specialName}`
+        : battleMode === "cpu"
+          ? `Solo vs. 5 CPUs: WASD move · Space jump · J fight · K: ${characters[selectedFighter].specialName}`
+          : `Local 4-player: P1 WASD/J · P2 Arrows/Enter · P3 TFGH/Y · P4 Numpad · Crouch: C / R-Ctrl / B / Num3 · Specials: ${localSpecials}`;
   document.querySelector("#controls-hint").textContent = controls;
   document.querySelector("#match-control-hint").textContent = controls;
 }
@@ -3032,6 +3053,9 @@ function changeArena(offset) {
   updateArenaLabel();
 }
 
+// Co-op: you and two AI allies (team "player") against Entity.exe (team "boss")
+const COOP_FIGHTER_COUNT = 4;
+
 function startMatch(opponentOverride = null, randomizeArena = false) {
   selectionScreenActive = false;
   titlePlanets.visible = false;
@@ -3053,15 +3077,18 @@ function startMatch(opponentOverride = null, randomizeArena = false) {
   const remotes = battleMode === "online" ? onlineRemotes : [];
   const fighterCount = remotes.length
     ? remotes.length + 1
-    : secretChallengeActive || battleMode === "split" || battleMode === "online" ? 2 : battleMode === "cpu" ? 6 : 4;
+    : secretChallengeActive || battleMode === "split" || battleMode === "online" ? 2 : battleMode === "cpu" ? 6 : battleMode === "coop" ? COOP_FIGHTER_COUNT : 4;
   fighters.push(makeFighter(selectedFighter, 0, battleMode === "online" ? onlineSlot : 0));
+  if (battleMode === "coop") fighters[0].team = "player";
   for (let index = 1; index < fighterCount; index += 1) {
     const remote = remotes[index - 1];
     const kind = remote
       ? (characters[remote.kind] ? remote.kind : "bumble")
-      : index === 1 && opponentOverride
-        ? opponentOverride
-        : activePool[(index - 1) % activePool.length];
+      : battleMode === "coop" && index === fighterCount - 1
+        ? "entity"
+        : index === 1 && opponentOverride
+          ? opponentOverride
+          : activePool[(index - 1) % activePool.length];
     const fighter = makeFighter(kind, index, remote ? remote.slot : index);
     if (remote) {
       fighter.remote = true;
@@ -3069,6 +3096,7 @@ function startMatch(opponentOverride = null, randomizeArena = false) {
       fighter.remoteTarget = null;
       applyOnlineSkin(fighter, remote.skin);
     }
+    if (battleMode === "coop") fighter.team = index === fighterCount - 1 ? "boss" : "player";
     fighters.push(fighter);
   }
   const openingLines = {
@@ -3125,7 +3153,7 @@ function startMatch(opponentOverride = null, randomizeArena = false) {
     const slot = ["one", "two", "three", "four", "five", "six"][index];
     document.querySelector(`#player-${slot}-panel`).hidden = index >= fighters.length;
     document.querySelector(`#player-${slot}-label`).textContent =
-      remotes[index - 1] ? remotes[index - 1].username : battleMode === "cpu" ? `CPU ${index}` : `PLAYER ${index + 1}`;
+      remotes[index - 1] ? remotes[index - 1].username : battleMode === "cpu" || battleMode === "coop" ? `CPU ${index}` : `PLAYER ${index + 1}`;
   }
   document.querySelector("#battle-status").textContent = "PORTAL ARRIVAL!";
   document.querySelector("#special-status").hidden = false;
@@ -3799,6 +3827,7 @@ function useSpecialAbility(fighter) {
   const character = characters[fighter.kind];
   createSpeechBubble(fighter, `${character.specialName}!`);
   fighter.poseTimer = 0.72;
+  fighter.glitchWindow = GLITCH_WINDOW;
   specialCameraFocus = { fighter, timer: specialCameraDuration };
   const boost = fighter.powerBoost > 0 ? 1.7 : 1;
   const handler = uniqueSpecialMechanics[fighter.kind];
@@ -3807,6 +3836,32 @@ function useSpecialAbility(fighter) {
     return;
   }
   handler(fighter, boost, character.power);
+}
+
+function checkHiddenGlitch() {
+  const player = fighters[0];
+  if (!portalGroup || !player || !matchActive || explore || hiddenRealmActive || player.eliminated) return;
+  if (!(player.glitchWindow > 0)) return;
+  const center = portalGroup.getWorldPosition(new THREE.Vector3());
+  if (Math.hypot(player.x - center.x, player.y - center.y, player.z - center.z) > HIDDEN_PORTAL_RADIUS) return;
+  player.glitchWindow = 0;
+  hiddenGameOpen = true;
+  keys.clear();
+  createSpeechBubble(player, "Glitch!");
+  hiddenGame.open();
+}
+
+function finishHiddenGlitch(result) {
+  hiddenGameOpen = false;
+  keys.clear();
+  const fighter = fighters[0];
+  if (!fighter) return;
+  const message = {
+    repaired: "Ship repaired!",
+    caught: "It caught you!",
+    escaped: "Back to the arena.",
+  }[result] || "Back to the arena.";
+  createSpeechBubble(fighter, message);
 }
 
 function spawnImpact(target, heavy) {
@@ -3913,6 +3968,7 @@ function showKnockoutFlash(fighter) {
 
 function hitTarget(attacker, target, damage, force) {
   if (target.eliminated || target.portalEntry > 0 || target.respawn > 0 || target.invulnerable > 0) return false;
+  if (attacker.team && target.team === attacker.team) return false;
   if (target.remote) {
     // The opponent's client owns that fighter's HP and knockback, so relay the hit and only show the impact here
     sendOnlineHit(target.remoteSlot, damage, force);
@@ -4018,6 +4074,7 @@ function nearestOpponent(fighter) {
   let nearestDistance = Infinity;
   for (const opponent of fighters) {
     if (opponent === fighter || opponent.eliminated || opponent.respawn > 0) continue;
+    if (fighter.team && opponent.team === fighter.team) continue;
     const distance = (opponent.x - fighter.x) ** 2 + (opponent.y - fighter.y) ** 2 + (opponent.z - fighter.z) ** 2;
     if (distance < nearestDistance) {
       nearest = opponent;
@@ -4041,6 +4098,19 @@ function respawn(fighter, index) {
     }
     const remaining = fighters.map((item, fighterIndex) => ({ item, fighterIndex })).filter(({ item }) => !item.eliminated);
     hudDirty = true;
+    if (battleMode === "coop") {
+      const boss = fighters.find((item) => item.team === "boss");
+      const survivorIndex = fighters.findIndex((item) => item.team === "player" && !item.eliminated);
+      if (boss.eliminated) {
+        finishMatch(fighters[0].eliminated ? survivorIndex : 0, "Entity.exe is defeated! Co-op victory.");
+      } else if (survivorIndex === -1) {
+        finishMatch(fighters.indexOf(boss), "Your team fell. Entity.exe wins.");
+      } else {
+        document.querySelector("#battle-status").textContent = `${characters[fighter.kind].name} is out!`;
+      }
+      updateHud();
+      return;
+    }
     if (remaining.length === 1) {
       finishMatch(remaining[0].fighterIndex, "Last fighter standing.");
     } else {
@@ -4082,7 +4152,7 @@ const PLAYER_CONTROLS = [
 ];
 
 function readInput(fighter, index, delta) {
-  const isCpu = index > 0 && battleMode === "cpu";
+  const isCpu = index > 0 && (battleMode === "cpu" || battleMode === "coop");
   const pressed = (...codes) => codes.some((code) => keys.has(code) || virtualKeys.has(code));
   const tapped = (...codes) => codes.some((code) => justPressed.has(code));
   const playerControls = PLAYER_CONTROLS[index];
@@ -4197,6 +4267,7 @@ function updateFighter(fighter, index, delta, elapsed) {
   }
   fighter.cooldown = Math.max(0, fighter.cooldown - delta);
   fighter.specialCooldown = Math.max(0, fighter.specialCooldown - delta);
+  fighter.glitchWindow = Math.max(0, (fighter.glitchWindow || 0) - delta);
   fighter.invulnerable = Math.max(0, fighter.invulnerable - delta);
   fighter.attackPose = Math.max(0, fighter.attackPose - delta);
   fighter.kickPose = Math.max(0, fighter.kickPose - delta);
@@ -4415,7 +4486,7 @@ function updateFighter(fighter, index, delta, elapsed) {
 }
 
 const ATTACK_STYLES = ["jab", "spin", "slam", "flap", "bite", "chop", "roll", "stomp"];
-const BUILD_ATTACK_STYLES = { crow: "flap", skeleton: "chop", teeth: "bite", bumble: "spin" };
+const BUILD_ATTACK_STYLES = { crow: "flap", bird: "flap", skeleton: "chop", teeth: "bite", munchy: "bite", bumble: "spin", heavy: "slam", stubby: "stomp", stick: "jab" };
 
 // Each fighter gets a fixed attack style: builds with a known look use their own style, others hash their id.
 function attackStyleFor(kind) {
@@ -5356,6 +5427,14 @@ function updateExploreItems(world, delta) {
   });
 }
 
+const EXPLORE_CLUES = [
+  "CLUE: Entity.exe never blinks. Watch where its eyes stop.",
+  "CLUE: Black holes remember everything they swallow.",
+  "CLUE: Rare fighters only answer when the stars line up.",
+  "CLUE: Something in the Entity's code is still signing its name.",
+  "CLUE: Every rival you beat leaves a pattern in the static."
+];
+
 function collectExploreItems(world) {
   world.items.forEach((item) => {
     if (item.taken || world.position.distanceTo(item.mesh.position) > 2.6) return;
@@ -5363,6 +5442,8 @@ function collectExploreItems(world) {
     item.mesh.visible = false;
     world.itemsFound += 1;
     world.hull = Math.min(100, world.hull + 10);
+    world.clueText = EXPLORE_CLUES[(world.itemsFound - 1) % EXPLORE_CLUES.length];
+    world.clueUntil = world.time + 6;
   });
 }
 
@@ -5838,7 +5919,8 @@ function updateExplore(delta) {
   camera.position.copy(world.camPos);
   camera.lookAt(world.position.clone().addScaledVector(world.forward, 1.5));
   const rivalsAlive = world.rivals.filter((rival) => rival.alive).length;
-  const status = `ENTITY.EXE ${Math.ceil(world.entityHp)}/${EXPLORE_ENTITY_MAX_HP} · HULL ${Math.ceil(world.hull)}% · ITEMS ${world.itemsFound}/${EXPLORE_ITEM_COUNT} · RIVALS ${rivalsAlive} · KILLS ${world.kills} · SURVIVED ${Math.floor(world.time)}s`;
+  const clue = world.time < (world.clueUntil || 0) ? ` · ${world.clueText}` : "";
+  const status = `ENTITY.EXE ${Math.ceil(world.entityHp)}/${EXPLORE_ENTITY_MAX_HP} · HULL ${Math.ceil(world.hull)}% · ITEMS ${world.itemsFound}/${EXPLORE_ITEM_COUNT} · RIVALS ${rivalsAlive} · KILLS ${world.kills} · SURVIVED ${Math.floor(world.time)}s${clue}`;
   world.minimapTimer -= delta;
   if (world.minimapTimer <= 0) {
     world.minimapTimer = 0.2;
@@ -5853,6 +5935,10 @@ function updateExplore(delta) {
 function frame(timestamp = 0) {
   if (document.hidden) {
     keys.clear();
+    return;
+  }
+  if (hiddenGameOpen) {
+    animationFrame = requestAnimationFrame(frame);
     return;
   }
   const frameElapsed = timestamp - lastFrameTime;
@@ -5886,6 +5972,7 @@ function frame(timestamp = 0) {
       document.querySelector("#screen-reader-status").textContent = "All fighters have entered the arena. Fight!";
     }
     if (secretPortalPending) beginSecretChallenge();
+    checkHiddenGlitch();
     updateProjectiles(delta);
     updateHitEffects(delta);
     if (battleMode === "split" && fighters.length === 2) {
@@ -6470,6 +6557,7 @@ document.querySelector("#return-through-portal").addEventListener("click", showS
 const battleModeCycle = [
   { id: "explore", label: "Adventure: Entity.exe hunt", short: "ADVENTURE" },
   { id: "cpu", label: "Solo vs. 5 CPUs", short: "SOLO VS CPUS" },
+  { id: "coop", label: "Co-op: you + 2 AI vs Entity.exe", short: "CO-OP BOSS" },
   { id: "local", label: "Local 4-player", short: "LOCAL 4-PLAYER" },
   { id: "split", label: "Split-screen 1v1", short: "SPLIT-SCREEN 1V1" },
   { id: "online", label: "Online lobby: 2–6 players", short: "ONLINE LOBBY" }

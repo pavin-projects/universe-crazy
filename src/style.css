@@ -247,6 +247,15 @@ button:focus-visible { outline: 3px solid var(--gold); outline-offset: 4px; }
 .match-clock { display: grid; justify-items: center; gap: 2px; }
 .match-clock strong { font-family: "Space Grotesk", sans-serif; font-size: 1.35rem; }
 .match-clock small { color: #fff1ad; }
+.boss-bar { position: fixed; top: 64px; left: 50%; z-index: 6; display: grid; grid-template-columns: auto minmax(180px, 320px) auto; align-items: center; gap: 10px; transform: translateX(-50%); padding: 6px 12px; border: 1px solid #ff4f8d88; border-radius: 10px; background: #12061ce8; box-shadow: 0 0 18px #ff4f8d44; pointer-events: none; }
+.boss-bar[hidden] { display: none; }
+.hidden-game { position: fixed; inset: 0; z-index: 60; background: #000; }
+.hidden-game[hidden] { display: none; }
+.hidden-game canvas { display: block; width: 100%; height: 100%; }
+.boss-bar-name { color: #ff8fb8; font-family: "Space Grotesk", sans-serif; font-size: .62rem; font-weight: 800; letter-spacing: .14em; }
+.boss-bar-track { position: relative; height: 12px; overflow: hidden; border: 1px solid #ffffff44; border-radius: 3px; background: #1a0a1f; background-image: repeating-linear-gradient(90deg, transparent 0 calc(10% - 2px), #0b0412 calc(10% - 2px) 10%); }
+.boss-bar-fill { display: block; height: 100%; width: 100%; background: linear-gradient(90deg, #ff4f8d, #b774ff); box-shadow: 0 0 10px #ff4f8d; transition: width .25s ease; }
+.boss-bar-value { color: #ffd1e3; font-size: .6rem; font-weight: 800; letter-spacing: .08em; white-space: nowrap; }
 .hud-exit { position: absolute; top: calc(100% + 8px); right: 0; min-height: 32px; padding: 0 10px; border-color: #ffffff33; background: #101329b8; color: #e8e5fb; font-size: .68rem; }
 .match-end { position: absolute; top: 50%; left: 50%; width: min(390px, calc(100% - 36px)); padding: 29px; transform: translate(-50%, -50%); border: 1px solid #9c83ff77; border-radius: 22px; background: #101329f7; box-shadow: 0 20px 90px #000b; text-align: center; }
 .match-end h2 { margin: 8px 0; font-family: "Space Grotesk", sans-serif; font-size: clamp(2rem, 7vw, 3rem); letter-spacing: -.07em; }

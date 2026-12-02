@@ -195,6 +195,7 @@
           <div class="mode-tabs" role="group" aria-label="Choose battle mode">
             <button class="mode-tab" type="button" data-mode="explore" aria-pressed="true">Adventure</button>
             <button class="mode-tab" type="button" data-mode="cpu" aria-pressed="false">Standard fight</button>
+            <button class="mode-tab" type="button" data-mode="coop" aria-pressed="false">Co-op boss</button>
             <button class="mode-tab" type="button" data-mode="local" aria-pressed="false">Local 4-player</button>
             <button class="mode-tab" type="button" data-mode="split" aria-pressed="false">Split-screen</button>
             <button class="mode-tab" id="online-lobby" type="button" data-mode="online" aria-pressed="false">Multiplayer</button>
@@ -240,6 +241,11 @@
         <strong id="match-clock">3:00</strong>
         <small id="battle-status" role="status" aria-live="polite">FIGHT!</small>
         <small id="special-status"></small>
+        </div>
+        <div class="boss-bar" id="boss-bar" hidden>
+          <span class="boss-bar-name">ENTITY.EXE</span>
+          <span class="boss-bar-track" role="meter" aria-label="Entity.exe health" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100"><span class="boss-bar-fill"></span></span>
+          <span class="boss-bar-value" id="boss-bar-value">100%</span>
         </div>
         <div class="hud-player hud-player-three" id="player-three-panel">
         <span class="hud-dot" aria-hidden="true"></span>
