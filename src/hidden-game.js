@@ -23,6 +23,7 @@ const MONSTER_STEP = 0.32;
 const TIME_LIMIT = 75;
 const PARTS_NEEDED = 4;
 const END_DELAY = 2.4;
+const INTRO_TIME = 2.2;
 const HINT_INTERVAL = 6;
 const HINTS = [
   "Prof. Quill: \"The power core sits at the end of the lab bench.\"",
@@ -68,7 +69,8 @@ export function createHiddenGame({ onExit }) {
       hintTimer: HINT_INTERVAL,
       ended: null,
       endTimer: 0,
-      message: "Collect 4 ship parts, then repair the core.",
+      intro: INTRO_TIME,
+      message: "You're pulled inside! Repair 4 ship parts and the core. Reward: 1T coins.",
     };
   }
 
@@ -120,6 +122,10 @@ export function createHiddenGame({ onExit }) {
 
   function update(dt) {
     const s = state;
+    if (s.intro > 0) {
+      s.intro -= dt;
+      return;
+    }
     if (s.ended) {
       s.endTimer -= dt;
       if (s.endTimer <= 0) close(s.ended);
@@ -255,6 +261,18 @@ export function createHiddenGame({ onExit }) {
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
       ctx.fillText(s.message, w / 2, h / 2);
+    }
+
+    if (s.intro > 0) {
+      const t = 1 - s.intro / INTRO_TIME;
+      const beamAlpha = Math.min(1, t * 2) * (1 - Math.max(0, (t - 0.8) / 0.2));
+      const beam = ctx.createLinearGradient(w / 2, 0, w / 2, h);
+      beam.addColorStop(0, `rgba(194, 164, 255, ${beamAlpha})`);
+      beam.addColorStop(1, `rgba(117, 233, 255, ${beamAlpha * 0.2})`);
+      ctx.fillStyle = beam;
+      ctx.fillRect(w / 2 - w * 0.08 * (0.4 + t), 0, w * 0.16 * (0.4 + t), h);
+      ctx.fillStyle = `rgba(255, 255, 255, ${Math.max(0, 1 - t * 2.5)})`;
+      ctx.fillRect(0, 0, w, h);
     }
   }
 

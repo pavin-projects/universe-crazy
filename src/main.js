@@ -368,8 +368,8 @@ const galaxyBattlePlatforms = {};
 let portalDisc;
 let portalRings = [];
 let portalGroup = null;
-const GLITCH_WINDOW = 4;
 const HIDDEN_PORTAL_RADIUS = 2.4;
+const HIDDEN_REPAIR_REWARD = 1_000_000_000_000;
 let hiddenGameOpen = false;
 const hiddenGame = createHiddenGame({ onExit: finishHiddenGlitch });
 let fighterPreview = null;
@@ -3827,8 +3827,6 @@ function useSpecialAbility(fighter) {
   const character = characters[fighter.kind];
   createSpeechBubble(fighter, `${character.specialName}!`);
   fighter.poseTimer = 0.72;
-  fighter.glitchWindow = GLITCH_WINDOW;
-  specialCameraFocus = { fighter, timer: specialCameraDuration };
   const boost = fighter.powerBoost > 0 ? 1.7 : 1;
   const handler = uniqueSpecialMechanics[fighter.kind];
   if (!handler) {
@@ -3841,10 +3839,9 @@ function useSpecialAbility(fighter) {
 function checkHiddenGlitch() {
   const player = fighters[0];
   if (!portalGroup || !player || !matchActive || explore || hiddenRealmActive || player.eliminated) return;
-  if (!(player.glitchWindow > 0)) return;
+  if (!justPressed.has("ShiftLeft")) return;
   const center = portalGroup.getWorldPosition(new THREE.Vector3());
   if (Math.hypot(player.x - center.x, player.y - center.y, player.z - center.z) > HIDDEN_PORTAL_RADIUS) return;
-  player.glitchWindow = 0;
   hiddenGameOpen = true;
   keys.clear();
   createSpeechBubble(player, "Glitch!");
@@ -3855,9 +3852,14 @@ function finishHiddenGlitch(result) {
   hiddenGameOpen = false;
   keys.clear();
   const fighter = fighters[0];
+  if (result === "repaired") {
+    hangar.coins += HIDDEN_REPAIR_REWARD;
+    saveHangar();
+    updateCoinLabels();
+  }
   if (!fighter) return;
   const message = {
-    repaired: "Ship repaired!",
+    repaired: "Ship repaired! +1T coins",
     caught: "It caught you!",
     escaped: "Back to the arena.",
   }[result] || "Back to the arena.";
@@ -4267,7 +4269,6 @@ function updateFighter(fighter, index, delta, elapsed) {
   }
   fighter.cooldown = Math.max(0, fighter.cooldown - delta);
   fighter.specialCooldown = Math.max(0, fighter.specialCooldown - delta);
-  fighter.glitchWindow = Math.max(0, (fighter.glitchWindow || 0) - delta);
   fighter.invulnerable = Math.max(0, fighter.invulnerable - delta);
   fighter.attackPose = Math.max(0, fighter.attackPose - delta);
   fighter.kickPose = Math.max(0, fighter.kickPose - delta);
