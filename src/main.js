@@ -10,7 +10,7 @@ import { skinById } from "../shared/skins.js";
 import { swordForWins } from "../shared/swords.js";
 import { segmentSphereHitTime, segmentCrossesGate } from "./collision.js";
 import { readFlightInput } from "./flight.js";
-import { createHiddenGame } from "./hidden-realm-3d.js";
+import { createHiddenGame } from "./mech-overdrive-3d.js";
 import { explorePayout, battlePayout, upgradeCost, canUpgrade, upgradeMultipliers, sellValue, insertRanked, fastestClearBetter, addWinToTally, tallyToRanking, voxelizePixels, MAX_UPGRADE_LEVEL, VOXEL_GRID } from "./progression.js";
 
 let onlineSendTimer = 0;
@@ -3917,8 +3917,8 @@ function finishHiddenGlitch(result, repaired) {
   }
   if (!fighter) return;
   const message = {
-    escaped: "Ship repaired! +1T coins. Back to the arena.",
-    caught: repaired ? "Ship repaired! +1T coins. It caught you!" : "It caught you!",
+    escaped: "Mech overdrive! +1T coins. Back to the arena.",
+    caught: "Your mech shut down. Back to the arena.",
     exit: "Back to the arena.",
   }[result] || "Back to the arena.";
   createSpeechBubble(fighter, message);
