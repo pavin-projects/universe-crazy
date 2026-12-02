@@ -192,14 +192,17 @@
         </div>
         <div class="mode-row">
         <div><span class="fighter-type">BATTLE MODE</span><strong id="mode-label">Adventure: Entity.exe hunt</strong></div>
-          <button class="secondary-button" id="online-lobby" type="button" aria-label="Open the online lobby">Online lobby</button>
+          <div class="mode-tabs" role="group" aria-label="Choose battle mode">
+            <button class="mode-tab" type="button" data-mode="explore" aria-pressed="true">Adventure</button>
+            <button class="mode-tab" type="button" data-mode="cpu" aria-pressed="false">Standard fight</button>
+            <button class="mode-tab" type="button" data-mode="local" aria-pressed="false">Local 4-player</button>
+            <button class="mode-tab" type="button" data-mode="split" aria-pressed="false">Split-screen</button>
+            <button class="mode-tab" id="online-lobby" type="button" data-mode="online" aria-pressed="false">Multiplayer</button>
+          </div>
         </div>
         <div class="select-actions">
         <p id="controls-hint">Fight three CPU rivals. Move: WASD <span>·</span> Jump: Space <span>·</span> Fight: J <span>·</span> Special: K</p>
-          <div class="fight-buttons">
-            <button class="mode-toggle-button" id="toggle-mode" type="button" aria-label="Change battle mode">⚔ CHANGE MODE</button>
-            <button class="primary-button" id="start-match" type="button" aria-label="Fight">FIGHT! <span aria-hidden="true">→</span></button>
-          </div>
+          <button class="primary-button" id="start-match" type="button" aria-label="Fight">FIGHT! <span aria-hidden="true">→</span></button>
         </div>
       </section>
 

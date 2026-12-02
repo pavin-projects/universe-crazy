@@ -5,7 +5,7 @@ const bootScreen = document.querySelector("#boot-screen");
 bootScreen?.addEventListener("animationend", (event) => {
   if (event.target === bootScreen && event.animationName === "boot-out") bootScreen.remove();
 });
-import { setOnlineListeners, initOnlineUi, restoreSession, isSignedIn, canPlayOnline, currentAccount, currentSkinId, hostOrJoinMatch, leaveMatch, sendOnlineState, sendOnlineHit, sendOnlineProjectile, reportOnlineResult, openAccountFor, fetchOnlineLeaderboard } from "./online.js";
+import { setOnlineListeners, initOnlineUi, restoreSession, isSignedIn, currentAccount, currentSkinId, hostOrJoinMatch, leaveMatch, sendOnlineState, sendOnlineHit, sendOnlineProjectile, reportOnlineResult, openAccountFor, fetchOnlineLeaderboard } from "./online.js";
 import { skinById } from "../shared/skins.js";
 import { swordForWins } from "../shared/swords.js";
 import { segmentSphereHitTime, segmentCrossesGate } from "./collision.js";
@@ -4997,9 +4997,8 @@ function createExploreWorld() {
 
   const ship = new THREE.Group();
   group.add(ship);
-  const fighterVisual = createFighterVisual(selectedFighter);
-  fighterVisual.scale.setScalar(0.8);
-  ship.add(fighterVisual);
+  const palette = characters[selectedFighter].palette;
+  ship.add(buildSpaceshipVisual({ body: palette.primary, trim: palette.trim, dark: palette.dark }, 1));
   const thruster = addMesh(ship, new THREE.SphereGeometry(0.32, 10, 8), material("#4ce9ff", 0.2, 0, { emissive: "#4ce9ff", emissiveIntensity: 1.6 }), [0, 0, -1.9]);
   const exhaust = addMesh(ship, new THREE.ConeGeometry(0.3, 3, 8), new THREE.MeshBasicMaterial({
     color: "#4ce9ff", transparent: true, opacity: 0.35, depthWrite: false, blending: THREE.AdditiveBlending
@@ -5172,6 +5171,10 @@ function createExploreWorld() {
     obstacles,
     gates,
     blackHoles,
+    cameraOccluders: [
+      ...planets,
+      ...blackHoles.map((hole) => ({ center: hole.center, radius: hole.eventRadius }))
+    ],
     blackHoleCooldown: 0,
     battlePlatforms,
     observerShips,
@@ -5274,6 +5277,8 @@ function updateExploreObstacles(world, delta) {
   });
 }
 
+const EXPLORE_BLACK_HOLE_CLEARANCE = 1.5;
+
 function updateExploreBlackHoles(world, delta) {
   world.blackHoleCooldown = Math.max(0, world.blackHoleCooldown - delta);
   world.blackHoles.forEach((hole) => {
@@ -5281,12 +5286,12 @@ function updateExploreBlackHoles(world, delta) {
     const toCenter = hole.center.clone().sub(world.position);
     const distance = toCenter.length();
     if (distance > hole.pullRadius) return;
-    if (distance < hole.eventRadius + 1) {
-      const outward = toCenter.clone().multiplyScalar(-1).normalize();
-      world.position.copy(hole.center).addScaledVector(outward, hole.eventRadius + 3);
-      world.previousPosition.copy(world.position);
-      world.velocity.set(0, 0, 0);
-      world.cameraSnap = true;
+    const minimum = hole.eventRadius + EXPLORE_BLACK_HOLE_CLEARANCE;
+    if (distance < minimum) {
+      const normal = distance > 0.001 ? toCenter.clone().multiplyScalar(-1).normalize() : new THREE.Vector3(0, 1, 0);
+      world.position.copy(hole.center).addScaledVector(normal, minimum);
+      const inward = world.velocity.dot(normal);
+      if (inward < 0) world.velocity.addScaledVector(normal, -inward * 1.4);
       if (world.blackHoleCooldown <= 0) {
         world.blackHoleCooldown = 1.5;
         world.hull = Math.max(0, world.hull - 12);
@@ -5784,11 +5789,7 @@ function updateExplore(delta) {
   }
 
   world.camPos.lerp(exploreChaseTarget(world), 1 - Math.exp(-8 * delta));
-  if (world.cameraSnap) {
-    world.camPos.copy(exploreChaseTarget(world));
-    world.cameraSnap = false;
-  }
-  pullCameraOutOfPlanets(world.camPos, world.position, world.planets);
+  pullCameraOutOfPlanets(world.camPos, world.position, world.cameraOccluders);
   camera.clearViewOffset();
   camera.up.copy(world.up);
   camera.position.copy(world.camPos);
@@ -6430,20 +6431,27 @@ const battleModeCycle = [
   { id: "split", label: "Split-screen 1v1", short: "SPLIT-SCREEN 1V1" },
   { id: "online", label: "Online lobby: 2–6 players", short: "ONLINE LOBBY" }
 ];
-function cycleBattleMode() {
-  const currentIndex = battleModeCycle.findIndex((mode) => mode.id === battleMode);
-  battleMode = battleModeCycle[(currentIndex + 1) % battleModeCycle.length].id;
+function selectBattleMode(modeId) {
+  if (modeId === "online" && !isSignedIn()) {
+    openAccountFor("Sign up or log in to play multiplayer online.");
+    return;
+  }
+  battleMode = modeId;
   syncBattleModeUi();
 }
 function syncBattleModeUi() {
   const current = battleModeCycle.find((mode) => mode.id === battleMode);
   document.querySelector("#mode-label").textContent = current.label;
+  document.querySelectorAll(".mode-tab").forEach((tab) => {
+    const locked = tab.dataset.mode === "online" && !isSignedIn();
+    tab.setAttribute("aria-pressed", String(tab.dataset.mode === battleMode));
+    tab.classList.toggle("locked", locked);
+    tab.title = locked ? "Sign up or log in to play multiplayer" : "";
+  });
   updateControlsHint();
 }
-document.querySelector("#toggle-mode").addEventListener("click", cycleBattleMode);
-document.querySelector("#online-lobby").addEventListener("click", () => {
-  battleMode = "online";
-  syncBattleModeUi();
+document.querySelectorAll(".mode-tab").forEach((tab) => {
+  tab.addEventListener("click", () => selectBattleMode(tab.dataset.mode));
 });
 syncBattleModeUi();
 
@@ -6471,8 +6479,8 @@ function applyOnlineSkin(fighter, skinId) {
 }
 
 function beginOnlineSearch() {
-  if (!canPlayOnline()) {
-    openAccountFor("Pick a guest name, or sign up or log in, to host or join an online match.");
+  if (!isSignedIn()) {
+    openAccountFor("Sign up or log in to host or join an online match.");
     return;
   }
   hostOrJoinMatch(selectedFighter);
@@ -6492,6 +6500,7 @@ function checkLastStanding() {
 setOnlineListeners({
   onAccountChanged(account) {
     if (account) adminAuthorized = true;
+    syncBattleModeUi();
   },
   getFighterKind: () => selectedFighter,
   onMatchStart(message) {
