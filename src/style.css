@@ -52,9 +52,10 @@ button:focus-visible { outline: 3px solid var(--gold); outline-offset: 4px; }
 .boot-lines { margin: 4px 0 0; color: #6f7399; font-size: .6rem; letter-spacing: .14em; }
 @keyframes boot-fill { to { width: 100%; } }
 .boot-flyby { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
-.boot-flyby span { position: absolute; top: var(--y); left: 0; font-size: calc(2.2rem * var(--s)); filter: drop-shadow(0 0 12px #4ce9ffcc); opacity: 0; transform: translate(-20vw, -50%) rotate(45deg); animation: rocket-fly 1.6s cubic-bezier(.35,0,.65,1) var(--d) both; }
+.boot-flyby span { position: absolute; top: var(--y); left: 0; width: calc(7rem * var(--s)); height: auto; filter: drop-shadow(0 0 12px #4ce9ffcc); opacity: 0; transform: translate(-20vw, -50%) rotate(-12deg); animation: rocket-fly 1.6s cubic-bezier(.35,0,.65,1) var(--d) both; }
+.boot-flyby svg { display: block; width: 100%; height: auto; overflow: visible; }
 .boot-flyby span::before { content: ""; position: absolute; right: 80%; top: 50%; width: 9rem; height: 2px; transform: translateY(-50%); background: linear-gradient(90deg, transparent, #4ce9ffaa); }
-@keyframes rocket-fly { 0% { opacity: 0; transform: translate(-20vw, -50%) rotate(45deg); } 15% { opacity: 1; } 100% { opacity: 1; transform: translate(120vw, -50%) rotate(45deg); } }
+@keyframes rocket-fly { 0% { opacity: 0; transform: translate(-20vw, -50%) rotate(-12deg); } 15% { opacity: 1; } 100% { opacity: 1; transform: translate(120vw, -50%) rotate(-12deg); } }
 @keyframes boot-pulse { from { opacity: .72; } to { opacity: 1; } }
 @keyframes boot-out { 0%, 76% { opacity: 1; visibility: visible; } 100% { opacity: 0; visibility: hidden; } }
 @media (prefers-reduced-motion: reduce) { .boot-screen { animation-duration: .8s; } .boot-logo, .boot-bar span { animation: none; } .boot-bar span { width: 100%; } }
