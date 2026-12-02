@@ -368,9 +368,13 @@ const galaxyBattlePlatforms = {};
 let portalDisc;
 let portalRings = [];
 let portalGroup = null;
-const HIDDEN_PORTAL_RADIUS = 2.4;
+const HIDDEN_CUTSCENE_TIME = 3.4;
+const HIDDEN_CREW_LIMIT = 5;
 const HIDDEN_REPAIR_REWARD = 1_000_000_000_000;
 let hiddenGameOpen = false;
+let hiddenPortalUsed = false;
+let hiddenCutscene = null;
+let hiddenCrewFighters = [];
 const hiddenGame = createHiddenGame({ onExit: finishHiddenGlitch });
 let fighterPreview = null;
 let secretPowerUp = null;
@@ -1826,6 +1830,7 @@ function createPortal() {
   portal.position.set(0, 2.85, -5.45);
   arena.add(portal);
   portalGroup = portal;
+  portal.visible = hiddenRealmActive;
 
   const frame = addMesh(portal, new THREE.TorusGeometry(1.78, 0.16, 20, 96), material("#9882ff", 0.2, 0.48, { emissive: "#5c47ff", emissiveIntensity: 1.25 }), [0, 0, 0]);
   frame.castShadow = false;
@@ -3159,8 +3164,13 @@ function startMatch(opponentOverride = null, randomizeArena = false) {
   document.querySelector("#special-status").hidden = false;
   updateControlsHint();
   updateHud();
+  hiddenPortalUsed = false;
+  if (portalGroup && !hiddenRealmActive) {
+    portalGroup.visible = false;
+    portalGroup.scale.setScalar(1);
+  }
   document.querySelector("#screen-reader-status").textContent =
-    `The portal opens. ${fighters.map((fighter) => `${characters[fighter.kind].name} enters the arena`).join(". ")}.`;
+    `${fighters.map((fighter) => `${characters[fighter.kind].name} enters the arena`).join(". ")}.`;
   renderer.domElement.focus();
 }
 
@@ -3838,19 +3848,67 @@ function useSpecialAbility(fighter) {
 
 function checkHiddenGlitch() {
   const player = fighters[0];
-  if (!portalGroup || !player || !matchActive || explore || hiddenRealmActive || player.eliminated) return;
+  if (!portalGroup || !player || !matchActive || explore || hiddenRealmActive || hiddenPortalUsed || player.eliminated) return;
   if (!justPressed.has("ShiftLeft")) return;
-  const center = portalGroup.getWorldPosition(new THREE.Vector3());
-  if (Math.hypot(player.x - center.x, player.y - center.y, player.z - center.z) > HIDDEN_PORTAL_RADIUS) return;
+  hiddenPortalUsed = true;
   hiddenGameOpen = true;
   keys.clear();
+  portalGroup.visible = true;
+  portalGroup.scale.setScalar(0.01);
+  hiddenCrewFighters = fighters.filter((fighter) => !fighter.eliminated && !(fighter.respawn > 0)).slice(0, HIDDEN_CREW_LIMIT);
+  hiddenCrewFighters.forEach((fighter) => {
+    fighter.hiddenOrigin = { x: fighter.x, y: fighter.y, z: fighter.z };
+    fighter.invulnerable = 99;
+  });
+  hiddenCutscene = { elapsed: 0 };
   createSpeechBubble(player, "Glitch!");
-  hiddenGame.open();
+}
+
+function updateHiddenCutscene(delta) {
+  const cutscene = hiddenCutscene;
+  cutscene.elapsed += delta;
+  const { elapsed } = cutscene;
+  const center = portalGroup.position;
+  const opening = THREE.MathUtils.smoothstep(elapsed, 0, 0.7);
+  const pull = THREE.MathUtils.smoothstep(elapsed, 0.8, HIDDEN_CUTSCENE_TIME - 0.5);
+  portalGroup.scale.setScalar(Math.max(0.01, opening));
+  portalLight.intensity = 16 + opening * 60;
+  for (const fighter of hiddenCrewFighters) {
+    const origin = fighter.hiddenOrigin;
+    fighter.x = THREE.MathUtils.lerp(origin.x, center.x, pull);
+    fighter.y = THREE.MathUtils.lerp(origin.y, center.y, pull);
+    fighter.z = THREE.MathUtils.lerp(origin.z, center.z, pull);
+    fighter.visual.position.set(fighter.x, fighter.y, fighter.z);
+    fighter.visual.rotation.y += delta * (3 + pull * 14);
+    fighter.visual.scale.copy(fighter.visual.userData.baseScale).multiplyScalar(Math.max(0.02, 1 - pull * 0.97));
+  }
+  if (elapsed < HIDDEN_CUTSCENE_TIME) return;
+  hiddenCrewFighters.forEach((fighter) => {
+    fighter.visual.visible = false;
+  });
+  hiddenCutscene = null;
+  hiddenGame.open(hiddenCrewFighters.map((fighter, index) => ({
+    name: characters[fighter.kind].name,
+    color: characters[fighter.kind].palette.trim,
+    isPlayer: index === 0,
+  })));
 }
 
 function finishHiddenGlitch(result) {
   hiddenGameOpen = false;
   keys.clear();
+  hiddenCrewFighters.forEach((fighter) => {
+    const origin = fighter.hiddenOrigin;
+    fighter.x = origin.x;
+    fighter.y = origin.y;
+    fighter.z = origin.z;
+    fighter.visual.position.set(fighter.x, fighter.y, fighter.z);
+    fighter.visual.scale.copy(fighter.visual.userData.baseScale);
+    fighter.visual.rotation.y = fighter.facing > 0 ? Math.PI / 2 : -Math.PI / 2;
+    fighter.visual.visible = true;
+    fighter.invulnerable = 1.5;
+  });
+  hiddenCrewFighters = [];
   const fighter = fighters[0];
   if (result === "repaired") {
     hangar.coins += HIDDEN_REPAIR_REWARD;
@@ -5939,6 +5997,7 @@ function frame(timestamp = 0) {
     return;
   }
   if (hiddenGameOpen) {
+    if (hiddenCutscene) updateHiddenCutscene(Math.min(clock.getDelta(), 1 / 30));
     animationFrame = requestAnimationFrame(frame);
     return;
   }
