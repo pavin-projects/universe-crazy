@@ -447,7 +447,7 @@ const unlockableCharacterIds = [
   "astroduck", "cyberninja", "slimeking", "rocketpup", "magmaorb", "clockwork",
   "cosmicowl", "neonpanda", "piratebones", "cactusjack", "bubblepop", "laserbear",
   "turbosnail", "voltbunny", "goldenknight", "cheesewizard", "discoagent", "ironbeaver",
-  "starjelly", "cometkid", "spookybat", "megatoad",   "galaxydragon", "omegabot", "polar",
+  "starjelly", "cometkid", "spookybat", "megatoad",   "galaxydragon", "omegabot", "polar", "birdew",
   ...christmasCharacterIds
 ];
 const regularCharacterIds = [...starterCharacterIds, ...unlockableCharacterIds];
@@ -860,6 +860,21 @@ const characters = {
     accessory: "tophat",
     specialDescription: "Lunges forward with a chomping blue-glowing bite!",
     openingLine: "Chomp chomp!"
+  },
+  birdew: {
+    name: "Birdew",
+    tagline: "Purple • Songbird • Soaring",
+    icon: "🐦",
+    rarity: "Myth",
+    dropChance: 0.025,
+    palette: { primary: "#7b3fbf", dark: "#2a0f45", trim: "#ffd447", accent: "#ff7ad9" },
+    speed: 7.4,
+    power: 1.0,
+    build: "bird",
+    accessory: "none",
+    specialName: "Flight",
+    specialDescription: "Takes wing and soars through the air for 2.5 seconds!",
+    openingLine: "Tweet tweet!"
   },
   alieny: {
     name: "Alieny",
@@ -2637,6 +2652,24 @@ function createFighterVisual(kind) {
         animatedLimbs.push(createLimb(body, { primary: "#f5f5f0", trim: "#f5f5f0", accent: "#f5f5f0" }, side * 0.22, 0.42, 0, 0.44, 0.1, side * 0.04));
         addMesh(body, new THREE.SphereGeometry(0.1, 10, 8), boneMat, [side * 0.22, 0.86, 0]);
       }
+    } else if (characters[kind].build === "bird") {
+      // Birdew: round purple songbird with a gold crest, a short beak, and wing limbs that swing while flying
+      const featherMat = material(palette.primary, 0.7, 0.05);
+      const bellyMat = material("#e9d8ff", 0.6, 0.04);
+      const beakMat = material(palette.trim, 0.4, 0.05);
+      const legMat = material("#ffb347", 0.5, 0.04);
+      addMesh(body, latheFromKeys([[0, 0.5], [0.34, 0.7], [0.46, 1.0], [0.42, 1.3], [0.22, 1.5], [0, 1.52]]), featherMat, [0, 0, 0]);
+      addMesh(body, new THREE.SphereGeometry(0.3, 14, 12), bellyMat, [0, 0.95, 0.3], [1, 1.1, 0.5]);
+      addMesh(body, new THREE.SphereGeometry(0.4, 16, 12), featherMat, [0, 1.9, 0.05]);
+      addMesh(body, new THREE.ConeGeometry(0.12, 0.34, 8), beakMat, [0, 1.84, 0.4]).rotation.x = Math.PI / 2;
+      for (const x of [-0.1, 0, 0.1]) {
+        addMesh(body, new THREE.ConeGeometry(0.06, 0.3, 6), featherMat, [x, 2.22, -0.02]).rotation.z = x * -2;
+      }
+      for (const side of [-1, 1]) {
+        addBlinkingEye(new THREE.SphereGeometry(0.045, 8, 8), darkMat, [side * 0.16, 1.95, 0.38]);
+        animatedLimbs.push(createLimb(body, palette, side * 0.4, 1.1, 0, 0.5, 0.12, side * -0.6));
+        addMesh(body, new THREE.BoxGeometry(0.12, 0.05, 0.22), legMat, [side * 0.16, 0.06, 0.1]);
+      }
     } else if (characters[kind].build === "teeth") {
       body.clear();
       const toothMat = material("#ffffff", 0.18, 0.05);
@@ -3557,6 +3590,11 @@ function updateCoffeeSpills(delta) {
 
 const uniqueSpecialMechanics = {
   polar: (f) => spawnCoffeeSpill(f),
+  birdew: (f) => {
+    f.flight = { timer: 2.5 };
+    f.vy = Math.max(f.vy, 6);
+    spawnAbilityRing(f, "#c58bff", 0.4);
+  },
   bumble: (f) => launchProjectile(f, { color: "#ffe36f", emissive: "#ff9d35", speed: 15, damage: 10, force: 4.8 }),
   elf: (f) => launchProjectile(f, { color: "#d62828", emissive: "#ffd166", radius: 0.26, speed: 13, life: 1.6, damage: 9, force: 4.6 }),
   snowman: (f) => launchProjectile(f, { color: "#eef4ff", emissive: "#9fd8ff", radius: 0.3, speed: 11, life: 1.8, damage: 10, force: 5.0 }),
@@ -4168,6 +4206,7 @@ function updateFighter(fighter, index, delta, elapsed) {
   fighter.powerBoost = Math.max(0, fighter.powerBoost - delta);
   if (fighter.respawn > 0) {
     fighter.dash = null;
+    fighter.flight = null;
     fighter.respawn -= delta;
     if (fighter.falling) {
       fighter.knockoutElapsed += delta;
@@ -4225,7 +4264,11 @@ function updateFighter(fighter, index, delta, elapsed) {
   if (fighter.respawn > 0) return;
   const wasGrounded = fighter.grounded;
   const previousY = fighter.y;
-  fighter.vy -= 23 * delta;
+  fighter.vy = fighter.flight ? THREE.MathUtils.clamp((3.4 - fighter.y) * 2.5, -2, 3) : fighter.vy - 23 * delta;
+  if (fighter.flight) {
+    fighter.flight.timer -= delta;
+    if (fighter.flight.timer <= 0) fighter.flight = null;
+  }
   fighter.x += fighter.vx * delta;
   fighter.y += fighter.vy * delta;
   fighter.z += fighter.vz * delta;
