@@ -270,17 +270,26 @@ fullscreenButton.addEventListener("click", async () => {
 });
 document.addEventListener("fullscreenchange", updateFullscreenButton);
 updateFullscreenButton();
+function isLowEndGpu() {
+  const probe = document.createElement("canvas");
+  const gl = probe.getContext("webgl2") || probe.getContext("webgl");
+  if (!gl) return true;
+  const debugInfo = gl.getExtension("WEBGL_debug_renderer_info");
+  const name = debugInfo ? gl.getParameter(debugInfo.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER);
+  return /celeron|pentium|swiftshader|llvmpipe|hd graphics (2000|3000|4000|5\d\d|6\d\d)|uhd graphics 6\d\d|intel\(r\) hd/i.test(String(name));
+}
+const lowEndGpu = isLowEndGpu();
 let renderer;
 try {
-  renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
+  renderer = new THREE.WebGLRenderer({ antialias: !lowEndGpu, powerPreference: "high-performance" });
 } catch (error) {
   if (!(error instanceof Error) || !/webgl|context/i.test(error.message)) throw error;
   graphicsErrorMessage.textContent = "3D graphics could not start. Close other 3D tabs or enable browser hardware acceleration, then reload.";
   graphicsError.hidden = false;
   return;
 }
-const renderQuality = { height: 720, fps: 60 };
-let frameInterval = 1000 / 60;
+const renderQuality = lowEndGpu ? { height: 540, fps: 60 } : { height: 720, fps: 120 };
+let frameInterval = 1000 / renderQuality.fps;
 
 function applyRenderQuality() {
   const aspect = window.innerWidth / window.innerHeight;
@@ -298,8 +307,7 @@ function setRenderQuality(height, fps) {
 
 renderer.setPixelRatio(1);
 renderer.setSize(window.innerWidth, window.innerHeight);
-renderer.shadowMap.enabled = true;
-renderer.shadowMap.type = THREE.PCFShadowMap;
+renderer.shadowMap.enabled = false;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.22;
@@ -329,7 +337,7 @@ scene.environmentIntensity = 0.45;
 pmremGenerator.dispose();
 const keyLight = new THREE.DirectionalLight("#fff1d1", 3.2);
 keyLight.position.set(-5, 11, 8);
-keyLight.castShadow = true;
+keyLight.castShadow = false;
 keyLight.shadow.mapSize.set(1024, 1024);
 keyLight.shadow.bias = -0.0008;
 keyLight.shadow.normalBias = 0.03;
@@ -1525,8 +1533,8 @@ function addMesh(parent, geometry, mat, position, scale = null) {
   const mesh = new THREE.Mesh(geometry, mat);
   mesh.position.set(...position);
   if (scale) mesh.scale.set(...scale);
-  mesh.castShadow = true;
-  mesh.receiveShadow = true;
+  mesh.castShadow = false;
+  mesh.receiveShadow = false;
   parent.add(mesh);
   if (parent === arena) {
     geometry.computeBoundingSphere();
@@ -2970,6 +2978,7 @@ function updateBossBar() {
 function updateHud() {
   updateBossBar();
   if (fighters.length < 2) return;
+  document.querySelector(".battle-hud").classList.toggle("six-fighter-hud", fighters.length > 4);
   const panels = [
     { panel: "#player-one-panel", name: "#player-one-name", damage: "#player-one-damage", hp: "#player-one-hp", stocks: "#player-one-stocks" },
     { panel: "#player-two-panel", name: "#player-two-name", damage: "#player-two-damage", hp: "#player-two-hp", stocks: "#player-two-stocks" },
@@ -3157,7 +3166,6 @@ function startMatch(opponentOverride = null, randomizeArena = false) {
   document.querySelector("#battle-hud").classList.remove("explore-hud");
   setExploreTouchControls(false);
   updateArenaLabel();
-  document.querySelector(".battle-hud").classList.toggle("six-fighter-hud", fighters.length > 4);
   for (let index = 1; index < 6; index += 1) {
     const slot = ["one", "two", "three", "four", "five", "six"][index];
     document.querySelector(`#player-${slot}-panel`).hidden = index >= fighters.length;
@@ -6727,6 +6735,8 @@ document.querySelector("#resolution-select").addEventListener("change", (event) 
 document.querySelector("#fps-select").addEventListener("change", (event) => {
   setRenderQuality(renderQuality.height, Number(event.target.value));
 });
+document.querySelector("#resolution-select").value = String(renderQuality.height);
+document.querySelector("#fps-select").value = String(renderQuality.fps);
 setRenderQuality(renderQuality.height, renderQuality.fps);
 document.querySelector("#arena-previous").addEventListener("click", () => changeArena(-1));
 document.querySelector("#arena-next").addEventListener("click", () => changeArena(1));
