@@ -17,6 +17,10 @@
         <p class="boot-logo">UNIVERSE <span>CRAZY</span></p>
         <p class="boot-sub">PAVIN ARCADE · BUILD 0.3</p>
       </div>
+      <div class="boot-bottom" aria-hidden="true">
+        <div class="boot-bar"><span></span></div>
+        <p class="boot-tip">TIP · DRAG TO ORBIT THE GALAXY · SCROLL TO ZOOM</p>
+      </div>
     </div>
     <div id="scene" aria-hidden="true"></div>
     <section class="graphics-error" id="graphics-error" role="alert" aria-labelledby="graphics-error-title" hidden>
@@ -33,6 +37,12 @@
         <small id="knockout-name"></small>
       </div>
       <section class="screen portal-screen" id="portal-screen" aria-labelledby="game-title">
+              <div class="title-backdrop" aria-hidden="true">
+                <div class="title-orb"><span class="title-ring"></span></div>
+                <i class="title-ship ship-a"></i>
+                <i class="title-ship ship-b"></i>
+                <i class="title-ship ship-c"></i>
+              </div>
         <div class="portal-copy">
           <h1 id="game-title">UNIVERSE<br><span>CRAZY</span></h1>
           <div class="portal-actions">
@@ -201,6 +211,7 @@
         </div>
       </section>
 
+      <aside class="fighter-details" id="fighter-details" aria-live="polite"></aside>
       <div class="arena-strip" id="arena-strip" hidden>
         <div class="arena-icon" aria-hidden="true">◈</div>
         <div class="arena-copy"><span class="fighter-type">200 PROCEDURAL ARENAS</span><strong id="arena-name">Skyforge Gate · Layout 1</strong></div>
@@ -424,9 +435,9 @@
               <label><span class="fighter-type">RESOLUTION</span>
                 <select id="resolution-select" aria-label="Render resolution">
                   <option value="540">540p (low-end GPUs)</option>
-                  <option value="720" selected>720p</option>
+                  <option value="720">720p</option>
                   <option value="1080">1080p</option>
-                  <option value="1440">1440p</option>
+                  <option value="1440" selected>1440p</option>
                   <option value="2160">4K (2160p)</option>
                 </select>
               </label>

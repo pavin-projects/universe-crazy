@@ -286,30 +286,46 @@ try {
   return;
 }
 const shadowsEnabled = !lowEndGpu;
-const renderQuality = lowEndGpu ? { height: 540, fps: 60 } : { height: 1080, fps: 120 };
+const renderQuality = { height: 1440, fps: 60 };
 let frameInterval = 1000 / renderQuality.fps;
+// Fraction of the full (display-sized) pixel buffer used at each adaptive step; kept high so fights stay sharp
+const PIXEL_SCALE_STEPS = [1, 0.85];
+let adaptiveIndex = 0;
+let adaptiveFrameMs = 16;
+let lastScaleChange = 0;
 
 function applyRenderQuality() {
-  const aspect = window.innerWidth / window.innerHeight;
-  const height = renderQuality.height;
-  renderer.setPixelRatio(1);
-  renderer.setSize(Math.round(height * aspect), height, false);
+  const cssHeight = window.innerHeight;
+  const displayRatio = Math.min(window.devicePixelRatio || 1, 2);
+  const capScale = Math.min(1, renderQuality.height / cssHeight);
+  renderer.setPixelRatio(displayRatio * capScale * PIXEL_SCALE_STEPS[adaptiveIndex]);
+  renderer.setSize(window.innerWidth, cssHeight, false);
 }
 
 function setRenderQuality(height, fps) {
+  adaptiveIndex = 0;
   renderQuality.height = height;
   renderQuality.fps = fps;
   frameInterval = fps > 0 ? 1000 / fps : 0;
   applyRenderQuality();
 }
 
-renderer.setPixelRatio(1);
-renderer.setSize(window.innerWidth, window.innerHeight);
+// Lowers the pixel buffer when frames run slow and restores it when there is headroom
+function adaptRenderScale(frameMs, now) {
+  adaptiveFrameMs = adaptiveFrameMs * 0.95 + frameMs * 0.05;
+  if (now - lastScaleChange < 2500) return;
+  if (adaptiveFrameMs > 33 && adaptiveIndex < PIXEL_SCALE_STEPS.length - 1) adaptiveIndex += 1;
+  else if (adaptiveFrameMs < 14 && adaptiveIndex > 0) adaptiveIndex -= 1;
+  else return;
+  lastScaleChange = now;
+  applyRenderQuality();
+}
+
 renderer.shadowMap.enabled = shadowsEnabled;
-renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.shadowMap.type = THREE.PCFShadowMap;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.22;
+renderer.toneMappingExposure = 1.3;
 canvasRoot.append(renderer.domElement);
 renderer.domElement.setAttribute("role", "img");
 renderer.domElement.setAttribute("aria-label", "Game scene. Keyboard controls activate after starting a match.");
@@ -332,12 +348,12 @@ camera.lookAt(0, 1.4, 0);
 scene.add(new THREE.HemisphereLight("#c9d8ff", "#1c1a2e", 1.6));
 const pmremGenerator = new THREE.PMREMGenerator(renderer);
 scene.environment = pmremGenerator.fromScene(new RoomEnvironment(), 0.04).texture;
-scene.environmentIntensity = 0.45;
+scene.environmentIntensity = 0.85;
 pmremGenerator.dispose();
 const keyLight = new THREE.DirectionalLight("#fff1d1", 3.2);
 keyLight.position.set(-5, 11, 8);
 keyLight.castShadow = shadowsEnabled;
-keyLight.shadow.mapSize.set(2048, 2048);
+keyLight.shadow.mapSize.set(1024, 1024);
 keyLight.shadow.bias = -0.0008;
 keyLight.shadow.normalBias = 0.03;
 Object.assign(keyLight.shadow.camera, { left: -24, right: 24, top: 24, bottom: -24, near: 1, far: 60 });
@@ -2021,6 +2037,7 @@ function addPlanetSky(group, theme, random) {
 }
 
 function createArena(index = arenaIndex) {
+  clearPreviewEffects();
   fighterPreview = null;
   secretPowerUp = null;
   disposeObject(arena);
@@ -2754,7 +2771,16 @@ function createFighterVisual(kind) {
   root.userData.animatedLimbs = animatedLimbs;
   root.userData.blinkingEyes = blinkingEyes;
   root.userData.blinkOffset = Math.random() * 4.5;
+  body.scale.set(...characterProportions(kind));
   return root;
+}
+
+// Deterministic per-character proportions so no two fighters share the exact same silhouette
+function characterProportions(kind) {
+  let hash = 0;
+  for (const ch of kind) hash = (hash * 31 + ch.charCodeAt(0)) >>> 0;
+  const unit = (shift) => ((hash >>> shift) & 255) / 255;
+  return [0.9 + unit(0) * 0.24, 0.94 + unit(8) * 0.14, 0.92 + unit(16) * 0.18];
 }
 
 function animateBlink(visual, elapsed) {
@@ -2833,7 +2859,358 @@ function updateSpeechBubble(fighter, delta, elapsed) {
   fighter.speechBubble.material.opacity = Math.min(1, fighter.speechTimer / 0.4);
 }
 
+// Select-screen special: each mechanic family has its own body choreography and effect. Colour, tempo, strike count,
+// and lean come from the character's palette and id, so characters that share a family still look different.
+const previewEffects = [];
+const LUNGE_FAMILIES = ["sting", "dash", "shadowdash", "boulder", "comet", "tongue", "bite"];
+const DROP_FAMILIES = ["quake", "pound", "anvil"];
+const SPIN_FAMILIES = ["starburst", "gale", "wave", "void", "frostnova"];
+const CHOP_FAMILIES = ["chop", "bite"];
+
+function specialPlanFor(kind) {
+  const hash = [...kind].reduce((sum, ch) => (sum * 31 + ch.charCodeAt(0)) >>> 0, 7);
+  return {
+    mech: characters[kind].special,
+    shots: 2 + (hash % 3),
+    spin: hash & 1 ? 1 : -1,
+    lean: 0.2 + ((hash >>> 3) % 5) * 0.07,
+    tempo: 0.85 + ((hash >>> 5) % 4) * 0.15,
+    color: characters[kind].palette.accent,
+    trim: characters[kind].palette.trim
+  };
+}
+
+function disposeEffect(obj) {
+  arena.remove(obj);
+  obj.traverse((part) => {
+    if (part.geometry) part.geometry.dispose();
+    if (part.material) part.material.dispose();
+  });
+}
+
+function clearPreviewEffects() {
+  previewEffects.forEach((fx) => disposeEffect(fx.obj));
+  previewEffects.length = 0;
+}
+
+function previewPart(geometry, color, opacity = 0.9) {
+  return new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({ color, transparent: true, opacity, depthWrite: false }));
+}
+
+function fadeEffect(obj, alpha) {
+  obj.traverse((part) => {
+    if (part.material) part.material.opacity = 0.9 * Math.max(0, alpha);
+  });
+}
+
+function addPreviewEffect(obj, life, update) {
+  arena.add(obj);
+  previewEffects.push({ obj, age: 0, life, update });
+}
+
+function previewBurst(center, count, color, velocityFor, gravity, size, life) {
+  for (let i = 0; i < count; i += 1) {
+    const part = previewPart(new THREE.SphereGeometry(size, 8, 6), color);
+    part.position.copy(center);
+    const velocity = velocityFor(i, count);
+    addPreviewEffect(part, life * (0.75 + Math.random() * 0.4), (p, dt) => {
+      velocity.y -= gravity * dt;
+      part.position.addScaledVector(velocity, dt);
+      fadeEffect(part, 1 - p);
+    });
+  }
+}
+
+function previewRing(center, inner, outer, color, life, grow) {
+  const ring = previewPart(new THREE.RingGeometry(inner, outer, 48), color, 0.85);
+  ring.rotation.x = -Math.PI / 2;
+  ring.position.copy(center);
+  addPreviewEffect(ring, life, (p) => {
+    ring.scale.setScalar(1 + p * grow);
+    fadeEffect(ring, 1 - p);
+  });
+}
+
+// Builds the visual for one special release. Each family draws its own shapes and motion, in world space.
+function spawnPreviewEffect(preview, plan) {
+  const s = preview.scale.y;
+  const base = preview.position;
+  const chest = base.clone().add(new THREE.Vector3(0, 1.3 * s, 0));
+  const ground = base.clone().add(new THREE.Vector3(0, 0.12, 0));
+  const front = chest.clone().add(new THREE.Vector3(0, 0, 1.1 * s));
+  const { color, trim } = plan;
+  const ring = (center, inner, outer, ringColor, life, grow) => previewRing(center, inner, outer, ringColor, life, grow);
+
+  switch (plan.mech) {
+    case "sting": {
+      const beam = previewPart(new THREE.CylinderGeometry(0.035, 0.035, 1.6, 8), color, 0.95);
+      beam.rotation.x = Math.PI / 2;
+      beam.position.copy(front);
+      addPreviewEffect(beam, 0.45, (p) => {
+        beam.position.z = front.z + p * 4;
+        fadeEffect(beam, 1 - p);
+      });
+      break;
+    }
+    case "dash":
+    case "shadowdash": {
+      const shade = plan.mech === "shadowdash" ? new THREE.Color(color).multiplyScalar(0.35) : color;
+      for (let i = 0; i < 3; i += 1) {
+        const trail = previewPart(new THREE.RingGeometry(0.22, 0.3, 32), shade, 0.85);
+        trail.rotation.x = -Math.PI / 2;
+        const z0 = ground.z - 0.6 - i * 0.35;
+        trail.position.set(ground.x, ground.y, z0);
+        addPreviewEffect(trail, 0.7, (p) => {
+          trail.position.z = z0 + p * 4;
+          trail.scale.setScalar(1 + p * 0.5);
+          fadeEffect(trail, 1 - p);
+        });
+      }
+      break;
+    }
+    case "starburst": {
+      const star = new THREE.Group();
+      star.position.copy(chest);
+      for (let i = 0; i < 8; i += 1) {
+        const angle = (i / 8) * Math.PI * 2;
+        const spike = previewPart(new THREE.ConeGeometry(0.07, 0.8, 6), i % 2 ? trim : color, 0.95);
+        spike.position.set(Math.cos(angle) * 0.45, Math.sin(angle) * 0.45, 0);
+        spike.rotation.z = angle - Math.PI / 2;
+        star.add(spike);
+      }
+      addPreviewEffect(star, 0.8, (p) => {
+        star.scale.setScalar(0.4 + p * 1.2);
+        star.rotation.z = p * 3;
+        fadeEffect(star, 1 - p);
+      });
+      break;
+    }
+    case "quake":
+      ring(ground, 0.2, 0.3, color, 0.9, 7);
+      ring(ground, 0.5, 0.6, trim, 1.1, 9);
+      break;
+    case "phase": {
+      const shell = previewPart(new THREE.SphereGeometry(0.9, 16, 12), color, 0.35);
+      shell.position.copy(chest);
+      addPreviewEffect(shell, 0.9, (p) => {
+        shell.scale.setScalar(1 + p * 1.4);
+        fadeEffect(shell, 1 - p);
+      });
+      break;
+    }
+    case "wave":
+      for (let i = 0; i < 3; i += 1) ring(ground, 0.3, 0.42, i % 2 ? trim : color, 1 + i * 0.15, 5 + i * 1.5);
+      break;
+    case "tongue": {
+      const tongue = previewPart(new THREE.CylinderGeometry(0.05, 0.05, 1, 8), color, 0.95);
+      tongue.rotation.x = Math.PI / 2;
+      addPreviewEffect(tongue, 0.7, (p) => {
+        const length = Math.max(0.01, (p < 0.5 ? p / 0.5 : (1 - p) / 0.5) * 2.4);
+        tongue.scale.y = length;
+        tongue.position.set(chest.x, chest.y, chest.z + 0.4 + length / 2);
+      });
+      break;
+    }
+    case "fire":
+      previewBurst(ground, 14, color, () => new THREE.Vector3((Math.random() - 0.5) * 0.8, 1.6 + Math.random() * 1.2, (Math.random() - 0.5) * 0.8), 0, 0.12, 0.9);
+      previewBurst(ground, 6, trim, () => new THREE.Vector3((Math.random() - 0.5) * 0.5, 2.2 + Math.random(), (Math.random() - 0.5) * 0.5), 0, 0.08, 0.7);
+      break;
+    case "banana":
+      previewBurst(chest.clone().add(new THREE.Vector3(0.8 * s, 0, 0)), 1, color, () => new THREE.Vector3(0, 3.4, 2.6), 9, 0.16, 1.2);
+      break;
+    case "dune":
+      for (let i = 0; i < 2; i += 1) {
+        const sand = previewPart(new THREE.PlaneGeometry(2.2, 0.5), trim, 0.75);
+        sand.rotation.x = -Math.PI / 2;
+        const z0 = base.z + 0.8 - i * 0.8;
+        sand.position.set(base.x - 2.5, ground.y + i * 0.02, z0);
+        addPreviewEffect(sand, 1, (p) => {
+          sand.position.x = base.x - 2.5 + p * 5;
+          fadeEffect(sand, p < 0.7 ? 1 : 1 - (p - 0.7) / 0.3);
+        });
+      }
+      break;
+    case "frostnova":
+      ring(chest, 0.25, 0.35, color, 0.9, 6);
+      previewBurst(chest, 8, trim, (i, n) => {
+        const angle = (i / n) * Math.PI * 2;
+        return new THREE.Vector3(Math.cos(angle) * 2.2, 0, Math.sin(angle) * 2.2);
+      }, 0, 0.1, 0.8);
+      break;
+    case "comet": {
+      const head = chest.clone().add(new THREE.Vector3(-1.5 * s, 2 * s, s));
+      previewBurst(head, 1, color, () => new THREE.Vector3(3.2, -2.6, -1.2), 0, 0.22, 0.9);
+      previewBurst(head, 6, trim, () => new THREE.Vector3(2.2, -1.8, -0.8), 0, 0.06, 0.5);
+      break;
+    }
+    case "shellguard": {
+      const dome = previewPart(new THREE.SphereGeometry(1.2, 24, 12, 0, Math.PI * 2, 0, Math.PI / 2), color, 0.4);
+      dome.position.copy(ground);
+      addPreviewEffect(dome, 1.3, (p) => {
+        dome.scale.setScalar(Math.min(1, p / 0.3));
+        fadeEffect(dome, p < 0.6 ? 1 : 1 - (p - 0.6) / 0.4);
+      });
+      break;
+    }
+    case "gale":
+      for (let i = 0; i < 3; i += 1) {
+        const torus = previewPart(new THREE.TorusGeometry(0.9, 0.03, 8, 40), i % 2 ? trim : color, 0.9);
+        torus.position.copy(chest);
+        torus.rotation.set(i * Math.PI / 3, i * 0.9, 0);
+        addPreviewEffect(torus, 1, (p) => {
+          torus.rotation.z = p * Math.PI * 4;
+          fadeEffect(torus, 1 - p);
+        });
+      }
+      break;
+    case "starshower":
+      previewBurst(chest.clone().add(new THREE.Vector3(0, 2.2 * s, 0)), 10, color, () => new THREE.Vector3((Math.random() - 0.5) * 1.2, -2.5, (Math.random() - 0.5) * 1.2), 0, 0.1, 1);
+      break;
+    case "void": {
+      const core = previewPart(new THREE.SphereGeometry(0.3, 16, 12), 0x000000, 0.95);
+      core.position.copy(front);
+      addPreviewEffect(core, 1, (p) => {
+        core.scale.setScalar(0.6 + Math.sin(p * Math.PI) * 0.6);
+      });
+      ring(front, 0.9, 1, color, 1, -0.6);
+      for (let i = 0; i < 8; i += 1) {
+        const angle = (i / 8) * Math.PI * 2;
+        const dir = new THREE.Vector3(Math.cos(angle), Math.sin(angle), 0);
+        const mote = previewPart(new THREE.SphereGeometry(0.06, 8, 6), trim);
+        addPreviewEffect(mote, 1, (p) => {
+          mote.position.copy(front).addScaledVector(dir, 2 * (1 - p));
+          fadeEffect(mote, p);
+        });
+      }
+      break;
+    }
+    case "anvil": {
+      const anvil = previewPart(new THREE.BoxGeometry(0.9, 0.5, 0.6), color, 0.95);
+      addPreviewEffect(anvil, 0.7, (p) => {
+        const fall = Math.min(1, p / 0.6);
+        anvil.position.set(base.x, ground.y + 0.3 + (1 - fall) * 3.5, base.z);
+        fadeEffect(anvil, p < 0.6 ? 1 : 1 - (p - 0.6) / 0.4);
+      });
+      const impact = previewPart(new THREE.RingGeometry(0.2, 0.3, 48), trim, 0.85);
+      impact.rotation.x = -Math.PI / 2;
+      impact.position.copy(ground);
+      addPreviewEffect(impact, 0.7, (p) => {
+        const q = Math.max(0, (p - 0.6) / 0.4);
+        impact.scale.setScalar(1 + q * 8);
+        fadeEffect(impact, 1 - q);
+      });
+      break;
+    }
+    case "bite": {
+      const jawA = previewPart(new THREE.BoxGeometry(0.9, 0.14, 0.3), color, 0.95);
+      const jawB = previewPart(new THREE.BoxGeometry(0.9, 0.14, 0.3), trim, 0.95);
+      [jawA, jawB].forEach((jaw, i) => {
+        jaw.position.set(base.x, chest.y, front.z);
+        addPreviewEffect(jaw, 0.7, (p) => {
+          const close = Math.min(1, p / 0.5);
+          jaw.position.y = chest.y + (i ? -1 : 1) * (0.45 - close * 0.3);
+          fadeEffect(jaw, p < 0.6 ? 1 : 1 - (p - 0.6) / 0.4);
+        });
+      });
+      break;
+    }
+    case "chop": {
+      const slash = previewPart(new THREE.TorusGeometry(1.1, 0.05, 8, 24, Math.PI * 0.8), color, 0.95);
+      slash.position.copy(front);
+      addPreviewEffect(slash, 0.45, (p) => {
+        slash.rotation.z = -0.4 + p * 1.6;
+        fadeEffect(slash, 1 - p);
+      });
+      break;
+    }
+    case "volt": {
+      const bolt = new THREE.Group();
+      for (let i = 0; i < 6; i += 1) {
+        const segment = previewPart(new THREE.BoxGeometry(0.05, 0.5, 0.05), i % 2 ? trim : color, 0.95);
+        segment.position.set(chest.x + (Math.random() - 0.5) * 1.6, chest.y + (Math.random() - 0.5) * 1.6, chest.z + (Math.random() - 0.5) * 0.6);
+        segment.rotation.z = Math.random() * Math.PI;
+        bolt.add(segment);
+      }
+      addPreviewEffect(bolt, 0.5, (p) => {
+        bolt.visible = Math.floor(p * 10) % 2 === 0;
+        fadeEffect(bolt, 1 - p);
+      });
+      break;
+    }
+    case "boulder": {
+      const rock = previewPart(new THREE.SphereGeometry(0.42, 16, 12), color);
+      addPreviewEffect(rock, 1, (p) => {
+        rock.position.set(base.x, ground.y + 0.3, base.z - 1.5 + p * 4.5);
+        rock.rotation.x = -p * 10;
+        fadeEffect(rock, p > 0.8 ? 1 - (p - 0.8) / 0.2 : 1);
+      });
+      break;
+    }
+    case "pound":
+      ring(ground, 0.4, 0.55, trim, 0.9, 6);
+      previewBurst(ground, 8, color, (i, n) => {
+        const angle = (i / n) * Math.PI * 2;
+        return new THREE.Vector3(Math.cos(angle) * 1.6, 1.2, Math.sin(angle) * 1.6);
+      }, 4, 0.1, 0.8);
+      break;
+    case "spill": {
+      const puddle = previewPart(new THREE.CircleGeometry(0.8, 28), color, 0.8);
+      puddle.rotation.x = -Math.PI / 2;
+      puddle.position.set(base.x, ground.y, base.z + 1.2 * s);
+      addPreviewEffect(puddle, 1.2, (p) => {
+        puddle.scale.setScalar(0.2 + Math.min(1, p * 3));
+        fadeEffect(puddle, p < 0.7 ? 1 : 1 - (p - 0.7) / 0.3);
+      });
+      previewBurst(chest, 6, trim, () => new THREE.Vector3((Math.random() - 0.5) * 1.5, 2.4, 2.6), 9, 0.13, 0.9);
+      break;
+    }
+    default:
+      ring(ground, 0.3, 0.4, color, 0.9, 6);
+  }
+}
+
+function updatePreviewSpecial(preview, elapsed, delta) {
+  const plan = preview.userData.special;
+  const body = preview.userData.body;
+  const cycle = 2.6 / plan.tempo;
+  const group = plan.shots * cycle + 2.2;
+  const t = (elapsed - preview.userData.specialStart) % group;
+  const active = t < plan.shots * cycle;
+  const local = active ? (t % cycle) / cycle : 0;
+  const cycleId = Math.floor((elapsed - preview.userData.specialStart) / cycle);
+  const charge = active && local < 0.55 ? Math.sin((local / 0.55) * Math.PI / 2) : 0;
+  const releasing = active && local >= 0.55 && local < 0.7;
+  const release = releasing ? Math.sin(((local - 0.55) / 0.15) * Math.PI) : 0;
+
+  preview.userData.animatedLimbs.forEach((limb) => {
+    if (limb.userData.limbType === "arm") limb.rotation.z += limb.userData.side * charge * 1.3;
+  });
+  body.rotation.x -= plan.lean * charge;
+  body.rotation.y += plan.spin * charge * 0.6;
+  if (SPIN_FAMILIES.includes(plan.mech)) body.rotation.y += plan.spin * release * Math.PI;
+  if (LUNGE_FAMILIES.includes(plan.mech)) body.position.z += release * 0.5;
+  if (CHOP_FAMILIES.includes(plan.mech)) body.rotation.x += release * 0.5;
+  if (DROP_FAMILIES.includes(plan.mech)) body.position.y -= release * 0.3;
+
+  if (releasing && preview.userData.lastCycle !== cycleId) {
+    preview.userData.lastCycle = cycleId;
+    spawnPreviewEffect(preview, plan);
+  }
+
+  for (let i = previewEffects.length - 1; i >= 0; i -= 1) {
+    const fx = previewEffects[i];
+    fx.age += delta;
+    fx.update(Math.min(1, fx.age / fx.life), delta);
+    if (fx.age >= fx.life) {
+      disposeEffect(fx.obj);
+      previewEffects.splice(i, 1);
+    }
+  }
+}
+
+
 function updateFighterPreview(kind) {
+  clearPreviewEffects();
   if (fighterPreview) {
     disposeObject(fighterPreview);
     arena.remove(fighterPreview);
@@ -2843,16 +3220,42 @@ function updateFighterPreview(kind) {
   addMesh(stand, new THREE.CylinderGeometry(0.85, 0.95, 0.12, 48), material("#1d2146", 0.35, 0.55), [0, 0.02, 0]);
   addMesh(stand, new THREE.TorusGeometry(0.86, 0.035, 8, 64), new THREE.MeshBasicMaterial({ color: "#8df8ff" }), [0, 0.09, 0]).rotation.x = Math.PI / 2;
   fighterPreview.add(stand);
+  const shockwave = addMesh(fighterPreview, new THREE.RingGeometry(0.9, 1, 64), new THREE.MeshBasicMaterial({ color: characters[kind].palette.accent, transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide }), [0, 0.1, 0]);
+  shockwave.rotation.x = -Math.PI / 2;
+  fighterPreview.userData.shockwave = shockwave;
   const compact = window.innerWidth <= 900;
   fighterPreview.scale.multiplyScalar(kind === "entity" ? 1.2 : compact ? 1.48 : 1.55);
   // Stand the selected fighter in the middle of the arena floor, which sits at about y=0.035
   fighterPreview.position.set(0, 0.04, 0);
   fighterPreview.userData.baseY = fighterPreview.position.y;
   fighterPreview.userData.preview = true;
+  fighterPreview.userData.attackStyle = attackStyleFor(kind);
+  fighterPreview.userData.special = specialPlanFor(kind);
+  fighterPreview.userData.specialStart = clock.elapsedTime;
+  fighterPreview.userData.lastCycle = -1;
   arena.add(fighterPreview);
   animateBlink(fighterPreview, clock.elapsedTime);
+  fighterPreview.userData.startTime = clock.elapsedTime;
   const description = document.querySelector(`[data-fighter="${kind}"] .fighter-card-copy small`).textContent;
   document.querySelector("#preview-note").textContent = `${characters[kind].name} · ${description} · Special: ${characters[kind].specialName} — ${characters[kind].specialDescription}`;
+  renderFighterDetails(kind);
+}
+
+function renderFighterDetails(kind) {
+  const c = characters[kind];
+  const all = Object.values(characters);
+  const speedPct = Math.round((c.speed / Math.max(...all.map((f) => f.speed))) * 100);
+  const powerPct = Math.round((c.power / Math.max(...all.map((f) => f.power))) * 100);
+  const role = document.querySelector(`[data-fighter="${kind}"] .fighter-type`)?.textContent ?? "";
+  const why = speedPct >= 90 ? "Top-tier speed to dodge, chase, and outrun rivals." : powerPct >= 90 ? "Heavy hits that finish rivals faster." : "A balanced pick for steady fights.";
+  document.querySelector("#fighter-details").innerHTML = `
+    <span>${role}</span>
+    <strong>${c.name}</strong>
+    <div><span>SPECIAL</span><b>${c.specialName}</b><p>${c.specialDescription}</p></div>
+    <div class="details-stat"><span>Speed</span><div class="details-bar"><i style="width:${speedPct}%"></i></div></div>
+    <div class="details-stat"><span>Power</span><div class="details-bar"><i style="width:${powerPct}%"></i></div></div>
+    <div><span>WHY PICK</span><p>${why}</p></div>
+    <div><span>ADVANTAGES</span><ul><li>Special: ${c.specialName}</li><li>Speed ${c.speed.toFixed(1)} · Power ${c.power.toFixed(2)}×</li></ul></div>`;
 }
 
 function createSecretPowerUp() {
@@ -2944,6 +3347,7 @@ function clearFighters() {
     disposeObject(fighterPreview);
     arena.remove(fighterPreview);
     fighterPreview = null;
+    clearPreviewEffects();
   }
   for (const fighter of fighters) {
     removeKnockoutBlackHole(fighter);
@@ -3023,7 +3427,7 @@ function updateControlsHint() {
     return `P${index + 1} ${characters[kind].specialName} (${specialKeys[index]})`;
   }).join(" · ");
   const controls = battleMode === "explore"
-    ? "Flight: A/D or ←/→ turn · Q/E strafe · W/↑ thrust · S/↓ reverse · R/F pitch · Space rise · C descend · Shift or K boost · J fire · Alt+A/D orbit camera · Alt+W/S zoom · Drag mouse to orbit · Wheel to zoom · Touch: joystick to turn/thrust, buttons to rise, fire, boost or descend · find Entity.exe on the minimap"
+    ? `Flight: A/D or ←/→ turn · Q/E strafe · W/↑ thrust · S/↓ reverse · R/F pitch · Space rise · C descend · Shift or K boost · J fire · V ${characters[selectedFighter].specialName} · Alt+A/D orbit camera · Alt+W/S zoom · Drag mouse to orbit · Wheel to zoom · Touch: joystick to turn/thrust, buttons to rise, fire, boost or descend ·     find Entity.exe on the minimap`
     : battleMode === "split"
       ? "Split-screen 1v1: P1 WASD move · Space jump · J fight · K special | P2 Arrows move · Right Ctrl jump · Enter fight · Right Shift special"
       : battleMode === "coop"
@@ -5307,6 +5711,7 @@ function createExploreWorld() {
     pitch: 0,
     hull: 100,
     fireCooldown: 0,
+    specialCooldown: 0,
     hurtTimer: 0,
     planets,
     items,
@@ -5324,6 +5729,7 @@ function createExploreWorld() {
     bolts: [],
     boltGeometry: new THREE.SphereGeometry(0.35, 8, 6),
     playerBoltMat: new THREE.MeshBasicMaterial({ color: "#4ce9ff" }),
+    specialBoltMat: new THREE.MeshBasicMaterial({ color: characters[selectedFighter].palette.accent }),
     entityBoltMat: new THREE.MeshBasicMaterial({ color: "#ff4fd8" }),
     rivalBoltMat: new THREE.MeshBasicMaterial({ color: RIVAL_BOLT_COLOR }),
     blastGeometry: new THREE.SphereGeometry(1, 12, 10),
@@ -5387,6 +5793,7 @@ function disposeExploreWorld(world) {
   disposeObject(world.group);
   world.boltGeometry.dispose();
   world.playerBoltMat.dispose();
+  world.specialBoltMat.dispose();
   world.entityBoltMat.dispose();
   world.rivalBoltMat.dispose();
   world.blastGeometry.dispose();
@@ -5512,6 +5919,18 @@ function spawnExploreBolt(world, origin, direction, owner, shooter = null) {
   mesh.position.copy(origin);
   world.group.add(mesh);
   world.bolts.push({ mesh, velocity: direction.clone().multiplyScalar(speed), life: 2.2, owner, shooter });
+}
+
+// The ship's special mirrors the selected fighter's special: a fast, large bolt in the fighter's accent color.
+function fireExploreSpecial(world) {
+  world.specialCooldown = 2.5;
+  const origin = world.position.clone().addScaledVector(world.forward, 1.8);
+  const mesh = new THREE.Mesh(world.boltGeometry, world.specialBoltMat);
+  mesh.position.copy(origin);
+  mesh.scale.setScalar(2.4);
+  world.group.add(mesh);
+  world.bolts.push({ mesh, velocity: world.forward.clone().multiplyScalar(90), life: 2, owner: "player", shooter: null, special: true });
+  spawnBlast(world, origin, characters[selectedFighter].palette.accent, 4);
 }
 
 function resolveExplorePlanets(world) {
@@ -5698,9 +6117,9 @@ function updateExploreBolts(world, delta) {
           if (closest.object.calm <= 0) world.hull = Math.min(100, world.hull + 4);
           closest.object.calm = 6;
         } else if (closest.type === "rival") {
-          damageRival(world, closest.object, 1, bolt.owner === "player");
+          damageRival(world, closest.object, bolt.special ? 3 : 1, bolt.owner === "player");
         } else if (closest.type === "entity") {
-          world.entityHp = Math.max(0, world.entityHp - 4);
+          world.entityHp = Math.max(0, world.entityHp - (bolt.special ? 12 : 4));
           world.glitch = 0.15;
         } else if (closest.type === "player") {
           world.hull = Math.max(0, world.hull - (bolt.owner === "entity" ? 6 : 5));
@@ -5916,10 +6335,14 @@ function updateExplore(delta) {
   world.exhaust.material.opacity = forwardInput > 0 ? 0.45 : 0.18;
 
   world.fireCooldown = Math.max(0, world.fireCooldown - delta);
+  world.specialCooldown = Math.max(0, world.specialCooldown - delta);
   if (input.firing && world.fireCooldown <= 0) {
     world.fireCooldown = 0.22;
     const nose = world.position.clone().addScaledVector(world.forward, 1.6);
     spawnExploreBolt(world, nose, world.forward, "player");
+  }
+  if (justPressed.has("KeyV") && world.specialCooldown <= 0) {
+    fireExploreSpecial(world);
   }
 
   updateExploreEntity(world, delta);
@@ -5983,6 +6406,7 @@ function frame(timestamp = 0) {
   }
   lastFrameTime = frameInterval > 0 ? timestamp - Math.max(0, frameElapsed % frameInterval) : timestamp;
   const delta = Math.min(clock.getDelta(), 1 / 30);
+  adaptRenderScale(delta * 1000, timestamp);
   const elapsed = clock.elapsedTime;
   animatePortal(elapsed, delta);
   updateCameraOrbit(delta);
@@ -6043,15 +6467,37 @@ function frame(timestamp = 0) {
       fighterPreview.position.y = fighterPreview.userData.baseY + Math.sin(elapsed * 2.4) * 0.08;
       fighterPreview.rotation.y += delta * 0.72;
       const body = fighterPreview.userData.body;
+      // Each character plays its own signature strike every few seconds so the select screen shows its personality
+      const strikePhase = ((elapsed - (fighterPreview.userData.startTime ?? 0)) % 2.8 + 2.8) % 2.8 / 2.8;
+      const strike = strikePhase < 0.35 ? Math.sin((strikePhase / 0.35) * Math.PI) : 0;
+      const style = fighterPreview.userData.attackStyle;
       body.rotation.z = Math.sin(elapsed * 1.3) * 0.035;
       body.position.y = Math.sin(elapsed * 2.4) * 0.035;
+      body.position.z = 0;
+      body.rotation.x = 0;
       fighterPreview.userData.animatedLimbs.forEach((limb) => {
         const phase = (limb.userData.side < 0 ? 0 : Math.PI) + (limb.userData.limbType === "arm" ? Math.PI : 0);
-        limb.rotation.z = limb.userData.restRotationZ + Math.sin(elapsed * 3.4 + phase) * 0.24;
+        limb.rotation.z = limb.userData.restRotationZ
+          + Math.sin(elapsed * 3.4 + phase) * 0.24
+          + attackLimbOffset(style, limb, strike, 1);
       });
+      body.rotation.y = strike * (style === "spin" ? Math.PI * 2 : 0.4);
+      if (style === "slam") body.position.y -= strike * 0.35;
+      if (style === "bite") body.rotation.x = strike * 0.5;
+      if (style === "roll") body.rotation.z += strike * 0.6;
+      // Shockwave bursts on release, timed to the peak of the strike
+      const shockwave = fighterPreview.userData.shockwave;
+      const burst = (strikePhase - 0.1) / 0.25;
+      if (burst >= 0 && burst <= 1) {
+        shockwave.scale.setScalar(1 + burst * 2.4);
+        shockwave.material.opacity = (1 - burst) * 0.85;
+      } else {
+        shockwave.material.opacity = 0;
+      }
       fighterPreview.traverse((part) => {
         if (part.userData.spin) part.rotation.y += delta * part.userData.spin;
       });
+      updatePreviewSpecial(fighterPreview, elapsed, delta);
       animateBlink(fighterPreview, elapsed);
     }
   }
@@ -6770,7 +7216,7 @@ window.addEventListener("keydown", (event) => {
     "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Enter", "ShiftRight",
     "KeyF", "KeyH", "KeyT", "KeyG", "KeyR", "KeyY", "KeyU", "KeyC", "KeyB", "ControlRight",
     "Numpad0", "Numpad1", "Numpad2", "Numpad3", "Numpad4", "Numpad5", "Numpad6", "Numpad8",
-    "AltLeft", "AltRight", "Digit0", "ShiftLeft"
+    "AltLeft", "AltRight", "Digit0", "ShiftLeft", "KeyV"
   ];
   if (event.altKey && event.code.startsWith("Arrow")) event.preventDefault();
   if (!supported.includes(event.code)) return;
