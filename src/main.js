@@ -10,7 +10,6 @@ import { skinById } from "../shared/skins.js";
 import { swordForWins } from "../shared/swords.js";
 import { segmentSphereHitTime, segmentCrossesGate } from "./collision.js";
 import { readFlightInput } from "./flight.js";
-import { createHiddenGame } from "./mech-overdrive-3d.js";
 import { explorePayout, battlePayout, upgradeCost, canUpgrade, upgradeMultipliers, sellValue, insertRanked, fastestClearBetter, addWinToTally, tallyToRanking, voxelizePixels, MAX_UPGRADE_LEVEL, VOXEL_GRID } from "./progression.js";
 
 let onlineSendTimer = 0;
@@ -300,7 +299,7 @@ function setRenderQuality(height, fps) {
 renderer.setPixelRatio(1);
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.shadowMap.enabled = true;
-renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.shadowMap.type = THREE.PCFShadowMap;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.22;
@@ -370,11 +369,9 @@ let portalRings = [];
 let portalGroup = null;
 const HIDDEN_CUTSCENE_TIME = 3.4;
 const HIDDEN_CREW_LIMIT = 5;
-const HIDDEN_REPAIR_REWARD = 1_000_000_000_000;
 let hiddenGameOpen = false;
 let hiddenCutscene = null;
 let hiddenCrewFighters = [];
-const hiddenGame = createHiddenGame({ onExit: finishHiddenGlitch });
 let fighterPreview = null;
 let secretPowerUp = null;
 let battleMode = "explore";
@@ -3883,47 +3880,11 @@ function updateHiddenCutscene(delta) {
     fighter.visual.rotation.y += delta * (3 + pull * 14);
     fighter.visual.scale.copy(fighter.visual.userData.baseScale).multiplyScalar(Math.max(0.02, 1 - pull * 0.97));
   }
-  if (elapsed < HIDDEN_CUTSCENE_TIME) return;
-  hiddenCrewFighters.forEach((fighter) => {
-    fighter.visual.visible = false;
-  });
-  hiddenCutscene = null;
-  hiddenGame.open(hiddenCrewFighters.map((fighter, index) => ({
-    name: characters[fighter.kind].name,
-    color: characters[fighter.kind].palette.trim,
-    isPlayer: index === 0,
-  })));
-}
-
-function finishHiddenGlitch(result, repaired) {
-  hiddenGameOpen = false;
-  keys.clear();
-  if (portalGroup) portalGroup.scale.setScalar(1);
-  hiddenCrewFighters.forEach((fighter) => {
-    const origin = fighter.hiddenOrigin;
-    fighter.x = origin.x;
-    fighter.y = origin.y;
-    fighter.z = origin.z;
-    fighter.visual.position.set(fighter.x, fighter.y, fighter.z);
-    fighter.visual.scale.copy(fighter.visual.userData.baseScale);
-    fighter.visual.rotation.y = fighter.facing > 0 ? Math.PI / 2 : -Math.PI / 2;
-    fighter.visual.visible = true;
-    fighter.invulnerable = 1.5;
-  });
   hiddenCrewFighters = [];
-  const fighter = fighters[0];
-  if (repaired) {
-    hangar.coins += HIDDEN_REPAIR_REWARD;
-    saveHangar();
-    updateCoinLabels();
-  }
-  if (!fighter) return;
-  const message = {
-    escaped: "Mech overdrive! +1T coins. Back to the arena.",
-    caught: "Your mech shut down. Back to the arena.",
-    exit: "Back to the arena.",
-  }[result] || "Back to the arena.";
-  createSpeechBubble(fighter, message);
+  hiddenCutscene = null;
+  hiddenGameOpen = false;
+  portalGroup.scale.setScalar(1);
+  beginSecretChallenge();
 }
 
 function spawnImpact(target, heavy) {
@@ -5993,6 +5954,8 @@ function updateExplore(delta) {
   }
 }
 
+const specialStatusElement = document.querySelector("#special-status");
+
 function frame(timestamp = 0) {
   if (document.hidden) {
     keys.clear();
@@ -6052,8 +6015,7 @@ function frame(timestamp = 0) {
       const status = cooldown > 0
         ? `${characters[fighters[0].kind].specialName}: ${cooldown.toFixed(1)}s`
         : `${characters[fighters[0].kind].specialName}: READY`;
-      const specialStatus = document.querySelector("#special-status");
-      if (specialStatus.textContent !== status) specialStatus.textContent = status;
+      if (specialStatusElement.textContent !== status) specialStatusElement.textContent = status;
     }
   } else if (fighters.length === 0) {
     // On the select screen the camera drifts toward the cursor but always aims at the fighter
