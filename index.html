@@ -11,17 +11,11 @@
   </head>
   <body>
     <div class="boot-screen" id="boot-screen" aria-hidden="true">
-      <div class="boot-flyby">
-        <span style="--y: 18%; --d: 0s; --s: 1.1"><svg viewBox="-14 0 78 24" aria-hidden="true"><path d="M4 8 L-12 12 L4 16 Z" fill="#ff9a3c"/><path d="M16 4 L8 0 L10 12 Z M16 20 L8 24 L10 12 Z" fill="#8b70ff"/><path d="M4 12 Q4 4 16 4 H46 L60 12 L46 20 H16 Q4 20 4 12 Z" fill="#e8ecff"/><circle cx="36" cy="12" r="4" fill="#4ce9ff"/></svg></span>
-        <span style="--y: 34%; --d: .18s; --s: .8"><svg viewBox="-14 0 78 24" aria-hidden="true"><path d="M4 8 L-12 12 L4 16 Z" fill="#ff9a3c"/><path d="M16 4 L8 0 L10 12 Z M16 20 L8 24 L10 12 Z" fill="#8b70ff"/><path d="M4 12 Q4 4 16 4 H46 L60 12 L46 20 H16 Q4 20 4 12 Z" fill="#e8ecff"/><circle cx="36" cy="12" r="4" fill="#4ce9ff"/></svg></span>
-        <span style="--y: 58%; --d: .05s; --s: 1.3"><svg viewBox="-14 0 78 24" aria-hidden="true"><path d="M4 8 L-12 12 L4 16 Z" fill="#ff9a3c"/><path d="M16 4 L8 0 L10 12 Z M16 20 L8 24 L10 12 Z" fill="#8b70ff"/><path d="M4 12 Q4 4 16 4 H46 L60 12 L46 20 H16 Q4 20 4 12 Z" fill="#e8ecff"/><circle cx="36" cy="12" r="4" fill="#4ce9ff"/></svg></span>
-        <span style="--y: 74%; --d: .3s; --s: .9"><svg viewBox="-14 0 78 24" aria-hidden="true"><path d="M4 8 L-12 12 L4 16 Z" fill="#ff9a3c"/><path d="M16 4 L8 0 L10 12 Z M16 20 L8 24 L10 12 Z" fill="#8b70ff"/><path d="M4 12 Q4 4 16 4 H46 L60 12 L46 20 H16 Q4 20 4 12 Z" fill="#e8ecff"/><circle cx="36" cy="12" r="4" fill="#4ce9ff"/></svg></span>
-      </div>
+      <canvas class="boot-canvas" id="boot-canvas" aria-hidden="true"></canvas>
       <div class="boot-card">
+        <p class="boot-coins" id="boot-coins"></p>
         <p class="boot-logo">UNIVERSE <span>CRAZY</span></p>
         <p class="boot-sub">PAVIN ARCADE · BUILD 0.3</p>
-        <div class="boot-bar"><span></span></div>
-        <p class="boot-lines">LOADING GALAXY CORE · SYNCING ARENAS · CHARGING PORTALS</p>
       </div>
     </div>
     <div id="scene" aria-hidden="true"></div>
@@ -288,6 +282,11 @@
         <div class="death-copy">
           <p class="eyebrow">SIGNAL LOST</p>
           <h2>YOUR SHIP WAS DESTROYED.</h2>
+          <ol class="death-log" aria-hidden="true">
+            <li>HULL INTEGRITY ........ 0%</li>
+            <li>ESCAPE POD ............ LAUNCHING</li>
+            <li>RESPAWN UPLINK ........ STANDBY</li>
+          </ol>
           <p class="death-hint" id="death-hint">Click to skip</p>
         </div>
       </section>

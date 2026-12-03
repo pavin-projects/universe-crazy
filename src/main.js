@@ -1,10 +1,7 @@
 import * as THREE from "three";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 
-const bootScreen = document.querySelector("#boot-screen");
-bootScreen?.addEventListener("animationend", (event) => {
-  if (event.target === bootScreen && event.animationName === "boot-out") bootScreen.remove();
-});
+import { runBootIntro } from "./boot-intro.js";
 import { setOnlineListeners, initOnlineUi, restoreSession, isSignedIn, currentAccount, currentSkinId, hostOrJoinMatch, leaveMatch, sendOnlineState, sendOnlineHit, sendOnlineProjectile, reportOnlineResult, openAccountFor, fetchOnlineLeaderboard } from "./online.js";
 import { skinById } from "../shared/skins.js";
 import { swordForWins } from "../shared/swords.js";
@@ -288,7 +285,8 @@ try {
   graphicsError.hidden = false;
   return;
 }
-const renderQuality = lowEndGpu ? { height: 540, fps: 60 } : { height: 720, fps: 120 };
+const shadowsEnabled = !lowEndGpu;
+const renderQuality = lowEndGpu ? { height: 540, fps: 60 } : { height: 1080, fps: 120 };
 let frameInterval = 1000 / renderQuality.fps;
 
 function applyRenderQuality() {
@@ -307,7 +305,8 @@ function setRenderQuality(height, fps) {
 
 renderer.setPixelRatio(1);
 renderer.setSize(window.innerWidth, window.innerHeight);
-renderer.shadowMap.enabled = false;
+renderer.shadowMap.enabled = shadowsEnabled;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.22;
@@ -337,8 +336,8 @@ scene.environmentIntensity = 0.45;
 pmremGenerator.dispose();
 const keyLight = new THREE.DirectionalLight("#fff1d1", 3.2);
 keyLight.position.set(-5, 11, 8);
-keyLight.castShadow = false;
-keyLight.shadow.mapSize.set(1024, 1024);
+keyLight.castShadow = shadowsEnabled;
+keyLight.shadow.mapSize.set(2048, 2048);
 keyLight.shadow.bias = -0.0008;
 keyLight.shadow.normalBias = 0.03;
 Object.assign(keyLight.shadow.camera, { left: -24, right: 24, top: 24, bottom: -24, near: 1, far: 60 });
@@ -1533,8 +1532,8 @@ function addMesh(parent, geometry, mat, position, scale = null) {
   const mesh = new THREE.Mesh(geometry, mat);
   mesh.position.set(...position);
   if (scale) mesh.scale.set(...scale);
-  mesh.castShadow = false;
-  mesh.receiveShadow = false;
+  mesh.castShadow = shadowsEnabled;
+  mesh.receiveShadow = shadowsEnabled;
   parent.add(mesh);
   if (parent === arena) {
     geometry.computeBoundingSphere();
@@ -6371,6 +6370,7 @@ function writeJsonStorage(key, value) {
 }
 
 let hangar = readJsonStorage(hangarStorageKey, { coins: 0, levels: {} });
+runBootIntro({ coins: hangar.coins ?? 0, lowEnd: lowEndGpu, onDone: () => {} });
 let leaderboard = readJsonStorage(leaderboardStorageKey, { clears: [], wins: {} });
 const baseCharacterStats = new Map();
 
