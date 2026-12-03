@@ -372,7 +372,6 @@ const HIDDEN_CUTSCENE_TIME = 3.4;
 const HIDDEN_CREW_LIMIT = 5;
 const HIDDEN_REPAIR_REWARD = 1_000_000_000_000;
 let hiddenGameOpen = false;
-let hiddenPortalUsed = false;
 let hiddenCutscene = null;
 let hiddenCrewFighters = [];
 const hiddenGame = createHiddenGame({ onExit: finishHiddenGlitch });
@@ -1830,11 +1829,19 @@ function createPortal() {
   portal.position.set(0, 2.85, -5.45);
   arena.add(portal);
   portalGroup = portal;
-  portal.visible = hiddenRealmActive;
 
   const frame = addMesh(portal, new THREE.TorusGeometry(1.78, 0.16, 20, 96), material("#9882ff", 0.2, 0.48, { emissive: "#5c47ff", emissiveIntensity: 1.25 }), [0, 0, 0]);
   frame.castShadow = false;
   portalRings.push(frame);
+
+  const bezel = addMesh(portal, new THREE.TorusGeometry(1.98, 0.09, 16, 96), material("#3b4260", 0.55, 0.45, { emissive: "#1a1f36", emissiveIntensity: 0.4 }), [0, 0, -0.05]);
+  bezel.castShadow = false;
+  const bolt = new THREE.SphereGeometry(0.07, 10, 10);
+  const boltMaterial = material("#aab4d6", 0.7, 0.3);
+  for (let i = 0; i < 12; i += 1) {
+    const angle = (i / 12) * Math.PI * 2;
+    addMesh(portal, bolt, boltMaterial, [Math.cos(angle) * 1.98, Math.sin(angle) * 1.98, 0.05]);
+  }
 
   const innerRing = addMesh(portal, new THREE.TorusGeometry(1.49, 0.035, 12, 88), material("#79edff", 0.2, 0.25, { emissive: "#26cce9", emissiveIntensity: 1.5 }), [0, 0, 0.04]);
   innerRing.castShadow = false;
@@ -3164,11 +3171,7 @@ function startMatch(opponentOverride = null, randomizeArena = false) {
   document.querySelector("#special-status").hidden = false;
   updateControlsHint();
   updateHud();
-  hiddenPortalUsed = false;
-  if (portalGroup && !hiddenRealmActive) {
-    portalGroup.visible = false;
-    portalGroup.scale.setScalar(1);
-  }
+  if (portalGroup) portalGroup.scale.setScalar(1);
   document.querySelector("#screen-reader-status").textContent =
     `${fighters.map((fighter) => `${characters[fighter.kind].name} enters the arena`).join(". ")}.`;
   renderer.domElement.focus();
@@ -3848,12 +3851,10 @@ function useSpecialAbility(fighter) {
 
 function checkHiddenGlitch() {
   const player = fighters[0];
-  if (!portalGroup || !player || !matchActive || explore || hiddenRealmActive || hiddenPortalUsed || player.eliminated) return;
+  if (!portalGroup || !player || !matchActive || explore || hiddenRealmActive || hiddenGameOpen || player.eliminated) return;
   if (!justPressed.has("ShiftLeft")) return;
-  hiddenPortalUsed = true;
   hiddenGameOpen = true;
   keys.clear();
-  portalGroup.visible = true;
   portalGroup.scale.setScalar(0.01);
   hiddenCrewFighters = fighters.filter((fighter) => !fighter.eliminated && !(fighter.respawn > 0)).slice(0, HIDDEN_CREW_LIMIT);
   hiddenCrewFighters.forEach((fighter) => {
@@ -3897,6 +3898,7 @@ function updateHiddenCutscene(delta) {
 function finishHiddenGlitch(result, repaired) {
   hiddenGameOpen = false;
   keys.clear();
+  if (portalGroup) portalGroup.scale.setScalar(1);
   hiddenCrewFighters.forEach((fighter) => {
     const origin = fighter.hiddenOrigin;
     fighter.x = origin.x;
