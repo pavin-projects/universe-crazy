@@ -1,11 +1,11 @@
 import * as THREE from "three";
 
 const WHOOSH_AT = 1.5;
-const REVEAL_AT = 1.8;
+const REVEAL_AT = 3.4;
 const PLANET_IN = 2.2;
-const PLANET_OUT = 3.9;
-const FADE_AT = 4.4;
-const FINISH_AT = 5;
+const PLANET_OUT = 7.2;
+const FADE_AT = 8.4;
+const FINISH_AT = 9;
 const SKIP_AFTER_MS = 1000;
 
 function buildShip(color) {
@@ -111,12 +111,10 @@ export function runBootIntro({ coins, lowEnd, onDone }) {
   const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
   const startedAt = performance.now();
-  if (!reducedMotion) {
-    try {
-      renderer = new THREE.WebGLRenderer({ canvas, antialias: !lowEnd, alpha: true });
-    } catch {
-      renderer = null;
-    }
+  try {
+    renderer = new THREE.WebGLRenderer({ canvas, antialias: !lowEnd, alpha: true });
+  } catch {
+    renderer = null;
   }
 
   if (renderer) {
@@ -162,13 +160,61 @@ export function runBootIntro({ coins, lowEnd, onDone }) {
     planetGroup.add(planet, ring);
     scene.add(planetGroup);
 
+    const backgroundPlanets = Array.from({ length: lowEnd ? 8 : 16 }, (_, index) => {
+      const mesh = new THREE.Mesh(
+        new THREE.SphereGeometry(0.5 + Math.random() * 1.4, 20, 14),
+        new THREE.MeshStandardMaterial({ color: palette[index % palette.length], roughness: 0.9 })
+      );
+      mesh.position.set((Math.random() - 0.5) * 60, (Math.random() - 0.5) * 30, -30 - Math.random() * 40);
+      scene.add(mesh);
+      return mesh;
+    });
+
+    const plane = buildShip("#9aa3c4");
+    plane.scale.setScalar(2.2);
+    scene.add(plane);
+    const planeStart = new THREE.Vector3(-32, 4, -48);
+    const planeEnd = new THREE.Vector3(32, 5, -48);
+
+    const starCount = lowEnd ? 700 : 1800;
+    const starDepth = 80;
+    const starZ = new Float32Array(starCount);
+    const starPositions = new Float32Array(starCount * 3);
+    for (let i = 0; i < starCount; i += 1) {
+      starPositions[i * 3] = (Math.random() - 0.5) * 90;
+      starPositions[i * 3 + 1] = (Math.random() - 0.5) * 50;
+      starZ[i] = -70 + Math.random() * starDepth;
+      starPositions[i * 3 + 2] = starZ[i];
+    }
+    const starGeometry = new THREE.BufferGeometry();
+    const starAttribute = new THREE.BufferAttribute(starPositions, 3);
+    starGeometry.setAttribute("position", starAttribute);
+    scene.add(new THREE.Points(starGeometry, new THREE.PointsMaterial({ color: "#ffffff", size: 0.09, sizeAttenuation: true })));
+    const starSpeed = 14;
+    let lastFrame = performance.now();
+
     const render = (now) => {
       const elapsed = (now - startedAt) / 1000;
+      const dt = Math.min((now - lastFrame) / 1000, 0.05);
+      lastFrame = now;
+      for (let i = 0; i < starCount; i += 1) {
+        let z = starZ[i] + starSpeed * dt;
+        if (z > 10) z -= starDepth;
+        starZ[i] = z;
+        starPositions[i * 3 + 2] = z;
+      }
+      starAttribute.needsUpdate = true;
       for (const ship of ships) {
         const progress = THREE.MathUtils.clamp((elapsed - ship.delay) / ship.duration, 0, 1);
         ship.group.visible = progress > 0;
         ship.group.position.lerpVectors(ship.start, ship.end, 1 - (1 - progress) * (1 - progress));
       }
+      for (const mesh of backgroundPlanets) {
+        mesh.position.z += starSpeed * 0.25 * dt;
+        if (mesh.position.z > 6) mesh.position.z -= 40;
+      }
+      plane.position.lerpVectors(planeStart, planeEnd, THREE.MathUtils.clamp(elapsed / FINISH_AT, 0, 1));
+      plane.lookAt(planeEnd);
       const appear = smoothstep(elapsed, PLANET_IN, PLANET_IN + 0.6);
       const vanish = 1 - smoothstep(elapsed, PLANET_OUT, PLANET_OUT + 0.6);
       planetGroup.scale.setScalar(Math.max(0.0001, Math.min(appear, vanish)));

@@ -42,9 +42,8 @@ button:focus-visible { outline: 3px solid var(--gold); outline-offset: 4px; }
 .portal-copy h1 span { color: transparent; -webkit-text-stroke: 1px #bcafff; background: linear-gradient(100deg, #bcafff 0%, #4ce9ff 45%, #bcafff 90%) 0 0 / 200% auto; -webkit-background-clip: text; background-clip: text; animation: title-sheen 5s linear infinite; }
 @keyframes title-sheen { to { background-position: 200% center; } }
 .intro { max-width: 365px; margin: 24px 0 28px; color: #c8c8d8; font-size: 1.03rem; line-height: 1.65; }
-.boot-screen { position: fixed; inset: 0; z-index: 1000; display: grid; place-items: center; overflow: hidden; background: radial-gradient(circle at 50% 40%, #1a1538 0%, #05060f 70%); transition: opacity .6s ease; }
+.boot-screen { position: fixed; inset: 0; z-index: 1000; display: grid; place-items: center; overflow: hidden; background: #000003; transition: opacity .6s ease; }
 .boot-screen.is-leaving { opacity: 0; }
-.boot-screen::after { content: ""; position: absolute; inset: 0; background: repeating-linear-gradient(0deg, #0000 0 3px, #00000055 3px 4px); pointer-events: none; }
 .boot-canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
 .boot-card { position: relative; display: grid; justify-items: center; gap: 12px; text-align: center; opacity: 0; transform: scale(.94); transition: opacity .7s ease, transform .9s cubic-bezier(.2,.8,.2,1); pointer-events: none; }
 .boot-screen.is-revealed .boot-card { opacity: 1; transform: scale(1); }
