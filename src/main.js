@@ -7,6 +7,7 @@ import { skinById } from "../shared/skins.js";
 import { swordForWins } from "../shared/swords.js";
 import { segmentSphereHitTime, segmentCrossesGate, segmentHitsFighterHurtbox, pointInFighterHurtbox, FIGHTER_HURT_RADIUS } from "./collision.js";
 import { readFlightInput } from "./flight.js";
+import { pickCutscene } from "./cutscenes.js";
 import { explorePayout, battlePayout, upgradeCost, canUpgrade, upgradeMultipliers, sellValue, insertRanked, fastestClearBetter, addWinToTally, tallyToRanking, voxelizePixels, MAX_UPGRADE_LEVEL, VOXEL_GRID } from "./progression.js";
 
 let onlineSendTimer = 0;
@@ -6924,6 +6925,7 @@ const hangarStorageKey = "universeCrazyHangar";
 const leaderboardStorageKey = "universeCrazyLeaderboard";
 const deathCutsceneMs = 4200;
 const deathCutsceneSkipMs = 1200;
+let lastCutsceneId = null;
 
 function readJsonStorage(key, fallback) {
   try {
@@ -7008,9 +7010,10 @@ function playDeathCutscene(onDone) {
   };
   const timer = window.setTimeout(finish, deathCutsceneMs);
   hint.textContent = "Click to skip";
-  const screen = findBattleMode(activeModeId).death;
-  document.querySelector("#death-eyebrow").textContent = screen.eyebrow;
-  document.querySelector("#death-title").textContent = screen.title;
+  const scene = pickCutscene(Math.random, lastCutsceneId);
+  lastCutsceneId = scene.id;
+  document.querySelector("#death-eyebrow").textContent = scene.eyebrow;
+  document.querySelector("#death-title").textContent = scene.title;
   clearInputState();
   overlay.addEventListener("click", skip);
   overlay.hidden = false;
@@ -7166,20 +7169,19 @@ document.querySelector("#rematch").addEventListener("click", () => {
 document.querySelector("#return-to-select").addEventListener("click", showSelection);
 document.querySelector("#return-through-portal").addEventListener("click", showSelection);
 // Each mode maps to an engine (battleMode) plus rule overrides read through currentRules().
-// death.eyebrow / death.title are shown on the defeat screen for that mode
 const BATTLE_MODES = [
-  { id: "adventure", group: "Adventure", label: "Adventure", engine: "explore", death: { eyebrow: "DRIFTED OFF", title: "YOUR EXPLORER SHIP WAS DESTROYED." } },
-  { id: "standard", group: "Solo vs CPUs", label: "Standard brawl", engine: "cpu", death: { eyebrow: "KNOCKED OUT", title: "THE CPU TOOK THIS ONE." } },
-  { id: "speed-rush", group: "Solo vs CPUs", label: "Speed rush", engine: "cpu", rules: { speed: 1.4 }, death: { eyebrow: "OUTPACED", title: "TOO FAST FOR YOUR REFLEXES." } },
-  { id: "heavy-hitters", group: "Solo vs CPUs", label: "Heavy hitters", engine: "cpu", rules: { damage: 1.5 }, death: { eyebrow: "CRUSHED", title: "ONE HEAVY HIT TOO MANY." } },
-  { id: "marathon", group: "Solo vs CPUs", label: "Marathon", engine: "cpu", rules: { time: 480 }, death: { eyebrow: "WORN DOWN", title: "THE LONG HAUL ENDED HERE." } },
-  { id: "duel", group: "Solo vs CPUs", label: "Duel", engine: "cpu", rules: { fighters: 2 }, death: { eyebrow: "DUELED OUT", title: "ONE-ON-ONE, NO SECOND CHANCES." } },
-  { id: "local-4p", group: "Local multiplayer", label: "Local 4-player", engine: "local", death: { eyebrow: "ELIMINATED", title: "THE COUCH CREW HAS YOU BEAT." } },
-  { id: "split-1v1", group: "Split-screen", label: "Split 1v1", engine: "split", death: { eyebrow: "SPLIT DOWN", title: "YOUR SIDE OF THE SCREEN WENT DARK." } },
-  { id: "split-blitz", group: "Split-screen", label: "Split blitz", engine: "split", rules: { stocks: 1 }, death: { eyebrow: "BLITZED", title: "ONE STOCK, ONE CHANCE, GONE." } },
-  { id: "coop-boss", group: "Co-op", label: "Co-op boss", engine: "coop", death: { eyebrow: "BOSS WON", title: "THE CREW COULD NOT HOLD THE LINE." } },
-  { id: "coop-survival", group: "Co-op", label: "Co-op survival", engine: "coop", rules: { stocks: 2 }, death: { eyebrow: "OVERRUN", title: "THE WAVES KEPT COMING." } },
-  { id: "multiplayer", group: "Online", label: "Online lobby", engine: "online", death: { eyebrow: "DISCONNECTED", title: "YOUR ONLINE RUN ENDED." } }
+  { id: "adventure", group: "Adventure", label: "Adventure", engine: "explore" },
+  { id: "standard", group: "Solo vs CPUs", label: "Standard brawl", engine: "cpu" },
+  { id: "speed-rush", group: "Solo vs CPUs", label: "Speed rush", engine: "cpu", rules: { speed: 1.4 } },
+  { id: "heavy-hitters", group: "Solo vs CPUs", label: "Heavy hitters", engine: "cpu", rules: { damage: 1.5 } },
+  { id: "marathon", group: "Solo vs CPUs", label: "Marathon", engine: "cpu", rules: { time: 480 } },
+  { id: "duel", group: "Solo vs CPUs", label: "Duel", engine: "cpu", rules: { fighters: 2 } },
+  { id: "local-4p", group: "Local multiplayer", label: "Local 4-player", engine: "local" },
+  { id: "split-1v1", group: "Split-screen", label: "Split 1v1", engine: "split" },
+  { id: "split-blitz", group: "Split-screen", label: "Split blitz", engine: "split", rules: { stocks: 1 } },
+  { id: "coop-boss", group: "Co-op", label: "Co-op boss", engine: "coop" },
+  { id: "coop-survival", group: "Co-op", label: "Co-op survival", engine: "coop", rules: { stocks: 2 } },
+  { id: "multiplayer", group: "Online", label: "Online lobby", engine: "online" }
 ];
 let activeModeId = "adventure";
 function findBattleMode(modeId) {
