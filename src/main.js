@@ -3363,11 +3363,20 @@ function spawnRosterReinforcements() {
     ...starterCharacterIds.filter((kind) => kind !== selectedFighter && kind !== "entity")
   ];
   const roster = [...new Set(rosterPool)].slice(0, 4);
-  for (const kind of roster) {
+  roster.forEach((kind, index) => {
     const reinforcement = makeFighter(kind, fighters.length);
     reinforcement.stocks = 2;
+    reinforcement.portalDelay = index * 0.3;
+    reinforcement.portalEntry = 1.45;
+    reinforcement.portalEntryDuration = 1.45;
+    reinforcement.portalEntryTarget = { x: reinforcement.x, z: reinforcement.z };
+    reinforcement.x = 0;
+    reinforcement.y = 8.4;
+    reinforcement.z = -5.15;
+    reinforcement.visual.position.set(reinforcement.x, reinforcement.y, reinforcement.z);
+    reinforcement.visual.scale.copy(reinforcement.visual.userData.baseScale).multiplyScalar(0.24);
     fighters.push(reinforcement);
-  }
+  });
   hudDirty = true;
   updateHud();
 }
@@ -6539,7 +6548,7 @@ function frame(timestamp = 0) {
         sendOnlineState({ snapshot: onlineSnapshot(fighters[0]) });
       }
     }
-    if (portalIntroActive && fighters.every((fighter) => fighter.eliminated || fighter.portalEntry === 0)) {
+    if (portalIntroActive && fighters.every((fighter) => fighter.eliminated || !(fighter.portalEntry > 0))) {
       portalIntroActive = false;
       document.querySelector("#battle-status").textContent = "FIGHT!";
       document.querySelector("#screen-reader-status").textContent = "All fighters have entered the arena. Fight!";
