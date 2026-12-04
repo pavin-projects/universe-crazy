@@ -4657,10 +4657,10 @@ function respawn(fighter, index) {
 }
 
 const difficultyLevels = {
-  easy: { label: "Easy", speed: 0.85, thinkMin: 0.5, thinkRange: 0.4, strikeRange: 2.0, specialChance: 0.08, jumpChance: 0.05, damage: 0.7, edgeCaution: 2, mistakeChance: 0.3 },
-  normal: { label: "Normal", speed: 1, thinkMin: 0.35, thinkRange: 0.35, strikeRange: 2.2, specialChance: 0.18, jumpChance: 0.1, damage: 1, edgeCaution: 0.9, mistakeChance: 0.18 },
-  hard: { label: "Hard", speed: 1.12, thinkMin: 0.2, thinkRange: 0.15, strikeRange: 2.35, specialChance: 0.3, jumpChance: 0.18, damage: 1.2, edgeCaution: 0.86, mistakeChance: 0.08 },
-  nightmare: { label: "Nightmare", speed: 1.25, thinkMin: 0.1, thinkRange: 0.1, strikeRange: 2.5, specialChance: 0.45, jumpChance: 0.28, damage: 1.4, edgeCaution: 0.8, mistakeChance: 0.03 }
+  easy: { label: "Easy", speed: 0.85, thinkMin: 0.5, thinkRange: 0.4, specialChance: 0.08, jumpChance: 0.05, damage: 0.7, edgeCaution: 2, mistakeChance: 0.3 },
+  normal: { label: "Normal", speed: 1, thinkMin: 0.35, thinkRange: 0.35, specialChance: 0.18, jumpChance: 0.1, damage: 1, edgeCaution: 0.9, mistakeChance: 0.18 },
+  hard: { label: "Hard", speed: 1.12, thinkMin: 0.2, thinkRange: 0.15, specialChance: 0.3, jumpChance: 0.18, damage: 1.2, edgeCaution: 0.86, mistakeChance: 0.08 },
+  nightmare: { label: "Nightmare", speed: 1.25, thinkMin: 0.1, thinkRange: 0.1, specialChance: 0.45, jumpChance: 0.28, damage: 1.4, edgeCaution: 0.8, mistakeChance: 0.03 }
 };
 let cpuDifficulty = "normal";
 
@@ -4752,7 +4752,7 @@ function readInput(fighter, index, delta) {
       }
       const blundering = fighter.cpuMistakeTime > 0;
       const facingTarget = Math.abs(dx) < 0.6 || Math.sign(dx) === fighter.facing;
-      strike = !blundering && !nearRim && distance < level.strikeRange && facingTarget && Math.abs(dz) < 1.6;
+      strike = !blundering && !nearRim && facingTarget && inMeleeReach(fighter, target);
       special = !blundering && !nearRim && distance < 4 && facingTarget && Math.random() < level.specialChance;
       jump = fighter.grounded && !nearRim && !blundering && Math.random() < level.jumpChance;
     }
