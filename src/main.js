@@ -5069,19 +5069,24 @@ function animateFighterBody(fighter, elapsed) {
   const spinProgress = fighter.attackPose > 0 ? 1 - fighter.attackPose / attackTotal : 0;
   const crouchDrop = fighter.crouching ? -0.34 : 0;
   const idleBreath = Math.sin(elapsed * 3.1 + fighter.cpuThinkTime) * 0.03 * (1 - movement);
-  body.position.y = (fighter.grounded ? Math.abs(Math.sin(elapsed * 12)) * 0.07 * movement + idleBreath : 0) + crouchDrop + pose * 0.14;
-  body.scale.set(
-    (fighter.crouching ? 1.08 : 1) * (1 + squash * 0.6),
-    (fighter.crouching ? 0.78 : 1) * (1 - squash),
-    (fighter.crouching ? 1.06 : 1) * (1 + squash * 0.6)
-  );
+  // Body targets are blended toward below, so crouch, slip, and attack starts don't snap
+  const target = {
+    px: 0,
+    py: (fighter.grounded ? Math.abs(Math.sin(elapsed * 12)) * 0.07 * movement + idleBreath : 0) + crouchDrop + pose * 0.14,
+    rx: 0,
+    ry: 0,
+    rz: 0,
+    sx: (fighter.crouching ? 1.08 : 1) * (1 + squash * 0.6),
+    sy: (fighter.crouching ? 0.78 : 1) * (1 - squash),
+    sz: (fighter.crouching ? 1.06 : 1) * (1 + squash * 0.6)
+  };
   if (fighter.slipTimer > 0) {
-    body.rotation.z = fighter.facing * 1.15;
-    body.rotation.x = -0.55;
+    target.rz = fighter.facing * 1.15;
+    target.rx = -0.55;
   } else {
-    body.rotation.z = swing * -fighter.facing * 0.25 - fighter.vx * 0.015 + kick * fighter.facing * 0.16;
+    target.rz = swing * -fighter.facing * 0.25 - fighter.vx * 0.015 + kick * fighter.facing * 0.16;
     // Stalking forward lean when moving, ducking lean when crouching, heroic tilt during poses
-    body.rotation.x = fighter.grounded
+    target.rx = fighter.grounded
       ? (fighter.crouching ? 0.28 : movement * 0.18 + Math.sin(elapsed * 2.2 + fighter.cpuThinkTime) * 0.03 * (1 - movement) - pose * 0.14)
       : -0.14;
   }
@@ -5094,20 +5099,27 @@ function animateFighterBody(fighter, elapsed) {
     const crouchOffset = fighter.crouching && isArm ? -limb.userData.side * 0.45 : 0;
     const targetZ = limb.userData.restRotationZ
       + Math.sin(elapsed * 11 + gaitPhase) * 0.56 * movement
-      + Math.cos(elapsed * 18) * swing * -fighter.facing * 0.34
       + kickOffset + poseOffset + crouchOffset + attackLimbOffset(attackStyle, limb, swing, fighter.facing);
     // Ease toward the target so limbs carry a little weight and follow-through instead of snapping
     limb.rotation.z += (targetZ - limb.rotation.z) * (1 - Math.exp(-dt * 22));
   });
-  body.rotation.y = Math.sin(elapsed * 5.5 + fighter.cpuThinkTime) * 0.1 * movement
+  target.ry = Math.sin(elapsed * 5.5 + fighter.cpuThinkTime) * 0.1 * movement
     + swing * fighter.facing * 0.18 + pose * fighter.facing * 0.22;
-  if (attackStyle === "spin") body.rotation.y += spinProgress * Math.PI * 2 * fighter.facing;
-  if (attackStyle === "slam") { body.position.y -= swing * 0.35; body.rotation.x += swing * 0.4; }
-  if (attackStyle === "bite") body.rotation.x += swing * 0.5;
-  if (attackStyle === "roll") body.rotation.z += swing * fighter.facing * 0.6;
-  if (attackStyle === "stomp") body.position.y -= swing * 0.15;
+  if (attackStyle === "spin") target.ry += spinProgress * Math.PI * 2 * fighter.facing;
+  if (attackStyle === "slam") { target.py -= swing * 0.35; target.rx += swing * 0.4; }
+  if (attackStyle === "bite") target.rx += swing * 0.5;
+  if (attackStyle === "roll") target.rz += swing * fighter.facing * 0.6;
+  if (attackStyle === "stomp") target.py -= swing * 0.15;
   const calm = fighter.attackPose <= 0 && fighter.kickPose <= 0 && fighter.poseTimer <= 0 && fighter.slipTimer <= 0 && fighter.grounded;
-  if (calm) applyIdleFlourish(body, characters[fighter.kind].build, elapsed, movement, fighter.cpuThinkTime);
+  if (calm) applyIdleFlourish(target, characters[fighter.kind].build, elapsed, movement, fighter.cpuThinkTime);
+  const bodyEase = 1 - Math.exp(-dt * 16);
+  body.position.y += (target.py - body.position.y) * bodyEase;
+  body.rotation.x += (target.rx - body.rotation.x) * bodyEase;
+  body.rotation.y += (target.ry - body.rotation.y) * bodyEase;
+  body.rotation.z += (target.rz - body.rotation.z) * bodyEase;
+  body.scale.x += (target.sx - body.scale.x) * bodyEase;
+  body.scale.y += (target.sy - body.scale.y) * bodyEase;
+  body.scale.z += (target.sz - body.scale.z) * bodyEase;
   const jaw = body.userData.jaw;
   if (jaw) {
     // Larry's teeth snap open and shut while he walks, like a clanking wind-up toy
@@ -5119,13 +5131,13 @@ function animateFighterBody(fighter, elapsed) {
 }
 
 // Each body build gets its own resting motion so fighters don't all idle the same way
-function applyIdleFlourish(body, build, elapsed, movement, think) {
+function applyIdleFlourish(target, build, elapsed, movement, think) {
   const still = 1 - movement;
-  if (build === "crow") body.rotation.z += Math.sin(elapsed * 1.6 + think) * 0.07 * still;
-  else if (build === "bumble") body.position.y += Math.abs(Math.sin(elapsed * 2.4)) * 0.1 * still;
-  else if (build === "skeleton") body.rotation.z += Math.sin(elapsed * 23) * 0.025 * still;
-  else if (build === "alien") body.rotation.z += Math.sin(elapsed * 2.8 + think) * 0.09 * still;
-  else if (build === "robot") body.rotation.y += Math.round(Math.sin(elapsed * 1.2)) * 0.12 * still;
+  if (build === "crow") target.rz += Math.sin(elapsed * 1.6 + think) * 0.07 * still;
+  else if (build === "bumble") target.py += Math.abs(Math.sin(elapsed * 2.4)) * 0.1 * still;
+  else if (build === "skeleton") target.rz += Math.sin(elapsed * 23) * 0.025 * still;
+  else if (build === "alien") target.rz += Math.sin(elapsed * 2.8 + think) * 0.09 * still;
+  else if (build === "robot") target.ry += Math.sin(elapsed * 1.2) * 0.12 * still;
 }
 
 // Remote fighters are driven by snapshots from the opponent's client; their owner decides hits, knockouts, and stocks.
