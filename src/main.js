@@ -3880,7 +3880,7 @@ function applyAreaAbility(fighter, { radius, damage, force, color, pull = false 
     if (target === fighter || target.eliminated || target.respawn > 0) continue;
     const dx = target.x - fighter.x;
     const dz = target.z - fighter.z;
-    if (Math.hypot(dx, dz) > radius + FIGHTER_HURT_RADIUS || Math.abs(target.y - fighter.y) > 2.2) continue;
+    if (Math.hypot(dx, dz) > radius + FIGHTER_HURT_RADIUS * FIGHTER_SCALE || Math.abs(target.y - fighter.y) > 2.2) continue;
     if (!hitTarget(fighter, target, damage * characters[fighter.kind].power * boost, force) || target.remote) continue;
     const toward = pull ? -1 : 1;
     target.vx += Math.sign(dx || fighter.facing) * force * 0.45 * toward;
@@ -4551,7 +4551,7 @@ function tryActivateSecretSeal(fighter) {
 function inMeleeReach(fighter, opponent) {
   const dx = opponent.x - fighter.x;
   const dz = opponent.z - fighter.z;
-  const gap = Math.hypot(dx, dz) - FIGHTER_HURT_RADIUS;
+  const gap = Math.hypot(dx, dz) - FIGHTER_HURT_RADIUS * FIGHTER_SCALE;
   return gap < MELEE_REACH && Math.abs(dz) < MELEE_WIDTH && dx * fighter.facing > -0.65 && Math.abs(opponent.y - fighter.y) < 1.5 * FIGHTER_SCALE;
 }
 
@@ -5200,7 +5200,7 @@ function updateProjectiles(delta) {
           const target = fighters[j];
           if (target.eliminated || target.portalEntry > 0 || target.respawn > 0 || target.invulnerable > 0) continue;
           if (target === projectile.owner && projectile.armTimer > 0) continue;
-          if (pointInFighterHurtbox(projectile.mesh.position, target, projectile.hitRadius)) {
+          if (pointInFighterHurtbox(projectile.mesh.position, target, projectile.hitRadius, FIGHTER_SCALE)) {
             target.slipTimer = 0.85;
             target.vy = 5.4;
             target.grounded = false;
@@ -5254,7 +5254,7 @@ function updateProjectiles(delta) {
       let closestTime = Infinity;
       for (const target of projectile.visualOnly || hitWall || projectile.mesh.position.y <= 0.1 ? [] : fighters) {
         if (target === projectile.owner || target.eliminated || target.respawn > 0) continue;
-        const time = segmentHitsFighterHurtbox(projectileStart, projectile.mesh.position, target, projectile.hitRadius);
+        const time = segmentHitsFighterHurtbox(projectileStart, projectile.mesh.position, target, projectile.hitRadius, FIGHTER_SCALE);
         if (time !== null && time < closestTime) {
           closestTime = time;
           closestTarget = target;

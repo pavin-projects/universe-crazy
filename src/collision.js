@@ -18,23 +18,24 @@ export const FIGHTER_HURT_HEIGHTS = [0.4, 0.85, 1.3];
 
 const hurtCenter = { x: 0, y: 0, z: 0 };
 
-export function segmentHitsFighterHurtbox(start, end, fighter, radius) {
+// `scale` must match the rendered fighter's scale so the hurtbox sits on the visible body
+export function segmentHitsFighterHurtbox(start, end, fighter, radius, scale = 1) {
   let earliest = null;
   for (const height of FIGHTER_HURT_HEIGHTS) {
     hurtCenter.x = fighter.x;
-    hurtCenter.y = fighter.y + height;
+    hurtCenter.y = fighter.y + height * scale;
     hurtCenter.z = fighter.z;
-    const time = segmentSphereHitTime(start, end, hurtCenter, radius + FIGHTER_HURT_RADIUS);
+    const time = segmentSphereHitTime(start, end, hurtCenter, radius + FIGHTER_HURT_RADIUS * scale);
     if (time !== null && (earliest === null || time < earliest)) earliest = time;
   }
   return earliest;
 }
 
-export function pointInFighterHurtbox(point, fighter, radius) {
-  const reach = radius + FIGHTER_HURT_RADIUS;
+export function pointInFighterHurtbox(point, fighter, radius, scale = 1) {
+  const reach = radius + FIGHTER_HURT_RADIUS * scale;
   for (const height of FIGHTER_HURT_HEIGHTS) {
     const dx = point.x - fighter.x;
-    const dy = point.y - (fighter.y + height);
+    const dy = point.y - (fighter.y + height * scale);
     const dz = point.z - fighter.z;
     if (dx * dx + dy * dy + dz * dz <= reach * reach) return true;
   }

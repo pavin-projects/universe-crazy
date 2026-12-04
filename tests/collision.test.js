@@ -14,6 +14,12 @@ test("fighter hurtbox follows the body, not a single point", () => {
   assert.equal(segmentHitsFighterHurtbox(new Vector3(-5, 3, 0), new Vector3(5, 3, 0), fighter, 0.2), null);
 });
 
+test("scaled hurtbox matches the rendered fighter instead of a wider body", () => {
+  const fighter = { x: 0, y: 0, z: 0 };
+  assert.equal(pointInFighterHurtbox({ x: 0.45, y: 0.85 * 0.85, z: 0 }, fighter, 0), true);
+  assert.equal(pointInFighterHurtbox({ x: 0.45, y: 0.85 * 0.85, z: 0 }, fighter, 0, 0.85), false);
+});
+
 test("swept projectile hits a target crossed between frames", () => {
   const start = new Vector3(0, 0, 0);
   const end = new Vector3(10, 0, 0);
