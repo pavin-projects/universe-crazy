@@ -405,8 +405,8 @@ function adaptRenderScale(frameMs, now) {
 renderer.shadowMap.enabled = shadowsEnabled;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
-renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.3;
+renderer.toneMapping = THREE.AgXToneMapping;
+renderer.toneMappingExposure = 1.15;
 canvasRoot.append(renderer.domElement);
 renderer.domElement.setAttribute("role", "img");
 renderer.domElement.setAttribute("aria-label", "Game scene. Keyboard controls activate after starting a match.");
