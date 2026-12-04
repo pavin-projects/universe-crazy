@@ -4561,13 +4561,15 @@ function attack(fighter, target, special = false) {
   if (special) {
     fighter.cooldown = 0.55;
     fighter.attackPose = 0.55;
+    fighter.attackPoseTotal = 0.55;
     fighter.specialCooldown = 4;
     useSpecialAbility(fighter);
     return;
   }
 
   fighter.cooldown = 0.42;
-  fighter.attackPose = 0.34;
+  fighter.attackPose = 0.42;
+  fighter.attackPoseTotal = 0.42;
   fighter.kickPose = 0.36;
 
   if (!target) {
@@ -4850,7 +4852,7 @@ function updateFighter(fighter, index, delta, elapsed) {
       fighter.y = 0.08;
       fighter.z = target.z;
       fighter.grounded = true;
-      fighter.poseTimer = 0.65;
+      fighter.poseTimer = 0.72;
       fighter.visual.position.set(fighter.x, fighter.y, fighter.z);
       fighter.visual.rotation.y = fighter.facing > 0 ? Math.PI / 2 : -Math.PI / 2;
       fighter.visual.scale.copy(fighter.visual.userData.baseScale);
@@ -5048,11 +5050,13 @@ function animateFighterBody(fighter, elapsed) {
   visualData.landSquash = Math.max(0, (visualData.landSquash || 0) - dt * 1.6);
   const squash = visualData.landSquash;
   const movement = Math.min(1, Math.hypot(fighter.vx, fighter.vz) / characters[fighter.kind].speed);
-  const swing = fighter.attackPose > 0 ? Math.sin((fighter.attackPose / 0.55) * Math.PI) : 0;
+  // Normalize by each swing's own length so the arc starts at zero instead of snapping mid-swing
+  const attackTotal = fighter.attackPoseTotal || 0.55;
+  const swing = fighter.attackPose > 0 ? Math.sin((fighter.attackPose / attackTotal) * Math.PI) : 0;
   const kick = fighter.kickPose > 0 ? Math.sin((fighter.kickPose / 0.36) * Math.PI) : 0;
   const pose = fighter.poseTimer > 0 ? Math.sin((fighter.poseTimer / 0.72) * Math.PI) : 0;
   const attackStyle = attackStyleFor(fighter.kind);
-  const spinProgress = fighter.attackPose > 0 ? 1 - fighter.attackPose / 0.55 : 0;
+  const spinProgress = fighter.attackPose > 0 ? 1 - fighter.attackPose / attackTotal : 0;
   const crouchDrop = fighter.crouching ? -0.34 : 0;
   const idleBreath = Math.sin(elapsed * 3.1 + fighter.cpuThinkTime) * 0.03 * (1 - movement);
   body.position.y = (fighter.grounded ? Math.abs(Math.sin(elapsed * 12)) * 0.07 * movement + idleBreath : 0) + crouchDrop + pose * 0.14;
@@ -5138,7 +5142,7 @@ function updateRemoteFighter(fighter, delta, elapsed) {
     vx: snapshot.vx, vy: snapshot.vy, vz: snapshot.vz, facing: snapshot.facing,
     grounded: snapshot.grounded, crouching: snapshot.crouching, hp: snapshot.hp, damage: snapshot.damage,
     stocks: snapshot.stocks, invulnerable: snapshot.invulnerable, respawn: snapshot.respawn,
-    attackPose: snapshot.attackPose, kickPose: snapshot.kickPose, poseTimer: snapshot.poseTimer,
+    attackPose: snapshot.attackPose, attackPoseTotal: snapshot.attackPoseTotal, kickPose: snapshot.kickPose, poseTimer: snapshot.poseTimer,
     hitFlash: snapshot.hitFlash, powerBoost: snapshot.powerBoost
   });
   if (snapshot.falling && !fighter.falling) {
@@ -7217,7 +7221,7 @@ function onlineSnapshot(fighter) {
     vx: fighter.vx, vy: fighter.vy, vz: fighter.vz, facing: fighter.facing,
     grounded: fighter.grounded, crouching: fighter.crouching, hp: fighter.hp, damage: fighter.damage,
     stocks: fighter.stocks, invulnerable: fighter.invulnerable, respawn: fighter.respawn,
-    attackPose: fighter.attackPose, kickPose: fighter.kickPose, poseTimer: fighter.poseTimer,
+    attackPose: fighter.attackPose, attackPoseTotal: fighter.attackPoseTotal, kickPose: fighter.kickPose, poseTimer: fighter.poseTimer,
     hitFlash: fighter.hitFlash, powerBoost: fighter.powerBoost,
     falling: fighter.falling, eliminated: fighter.eliminated
   };
