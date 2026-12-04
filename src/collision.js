@@ -12,6 +12,35 @@ export function segmentSphereHitTime(start, end, center, radius) {
   return time >= 0 && time <= 1 ? time : null;
 }
 
+// A fighter's body is three stacked spheres (hips/chest/head) so hits follow the model, not one point
+export const FIGHTER_HURT_RADIUS = 0.5;
+export const FIGHTER_HURT_HEIGHTS = [0.4, 0.85, 1.3];
+
+const hurtCenter = { x: 0, y: 0, z: 0 };
+
+export function segmentHitsFighterHurtbox(start, end, fighter, radius) {
+  let earliest = null;
+  for (const height of FIGHTER_HURT_HEIGHTS) {
+    hurtCenter.x = fighter.x;
+    hurtCenter.y = fighter.y + height;
+    hurtCenter.z = fighter.z;
+    const time = segmentSphereHitTime(start, end, hurtCenter, radius + FIGHTER_HURT_RADIUS);
+    if (time !== null && (earliest === null || time < earliest)) earliest = time;
+  }
+  return earliest;
+}
+
+export function pointInFighterHurtbox(point, fighter, radius) {
+  const reach = radius + FIGHTER_HURT_RADIUS;
+  for (const height of FIGHTER_HURT_HEIGHTS) {
+    const dx = point.x - fighter.x;
+    const dy = point.y - (fighter.y + height);
+    const dz = point.z - fighter.z;
+    if (dx * dx + dy * dy + dz * dz <= reach * reach) return true;
+  }
+  return false;
+}
+
 export function segmentHitsSphere(start, end, center, radius) {
   return segmentSphereHitTime(start, end, center, radius) !== null;
 }

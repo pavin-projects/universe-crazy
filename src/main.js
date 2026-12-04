@@ -5,7 +5,7 @@ import { runBootIntro } from "./boot-intro.js";
 import { setOnlineListeners, initOnlineUi, restoreSession, isSignedIn, currentAccount, currentSkinId, hostOrJoinMatch, leaveMatch, sendOnlineState, sendOnlineHit, sendOnlineProjectile, reportOnlineResult, openAccountFor, fetchOnlineLeaderboard } from "./online.js";
 import { skinById } from "../shared/skins.js";
 import { swordForWins } from "../shared/swords.js";
-import { segmentSphereHitTime, segmentCrossesGate } from "./collision.js";
+import { segmentSphereHitTime, segmentCrossesGate, segmentHitsFighterHurtbox, pointInFighterHurtbox, FIGHTER_HURT_RADIUS } from "./collision.js";
 import { readFlightInput } from "./flight.js";
 import { explorePayout, battlePayout, upgradeCost, canUpgrade, upgradeMultipliers, sellValue, insertRanked, fastestClearBetter, addWinToTally, tallyToRanking, voxelizePixels, MAX_UPGRADE_LEVEL, VOXEL_GRID } from "./progression.js";
 
@@ -14,7 +14,9 @@ let onlineRemotes = [];
 let onlineSlot = 0;
 
 const FIGHTER_SCALE = 0.85;
-const MAP_SCALE = 3;
+const MELEE_REACH = 1.3;
+const MELEE_WIDTH = FIGHTER_HURT_RADIUS + 0.8;
+const MAP_SCALE = 3.6;
 
 function initializeUniverseCrazy() {
 const canvasRoot = document.querySelector("#scene");
@@ -166,6 +168,77 @@ function handleMusicError(error) {
   console.warn("Music could not start. Interact with the page to resume audio.");
 }
 
+function createReverbImpulse(context, seconds, decay) {
+  const length = Math.floor(context.sampleRate * seconds);
+  const buffer = context.createBuffer(2, length, context.sampleRate);
+  for (let channel = 0; channel < 2; channel += 1) {
+    const data = buffer.getChannelData(channel);
+    for (let i = 0; i < length; i += 1) {
+      data[i] = (Math.random() * 2 - 1) * (1 - i / length) ** decay;
+    }
+  }
+  return buffer;
+}
+
+let sfxContext = null;
+const sfxLastPlayed = {};
+const SFX_COOLDOWN = { hit: 0.06, heavy: 0.12, ko: 0.5, special: 0.3 };
+
+function playNoiseBurst(context, start, duration, volume, cutoff) {
+  const buffer = context.createBuffer(1, Math.floor(context.sampleRate * duration), context.sampleRate);
+  const data = buffer.getChannelData(0);
+  for (let i = 0; i < data.length; i += 1) data[i] = (Math.random() * 2 - 1) * (1 - i / data.length) ** 2;
+  const source = context.createBufferSource();
+  source.buffer = buffer;
+  const filter = context.createBiquadFilter();
+  filter.type = "lowpass";
+  filter.frequency.value = cutoff;
+  const gain = context.createGain();
+  gain.gain.value = volume;
+  source.connect(filter);
+  filter.connect(gain);
+  gain.connect(context.destination);
+  source.start(start);
+}
+
+function playPitchSweep(context, start, duration, from, to, volume, type) {
+  const oscillator = context.createOscillator();
+  const envelope = context.createGain();
+  oscillator.type = type;
+  oscillator.frequency.setValueAtTime(from, start);
+  oscillator.frequency.exponentialRampToValueAtTime(to, start + duration);
+  envelope.gain.setValueAtTime(volume, start);
+  envelope.gain.exponentialRampToValueAtTime(0.0001, start + duration);
+  oscillator.connect(envelope);
+  envelope.connect(context.destination);
+  oscillator.start(start);
+  oscillator.stop(start + duration + 0.02);
+}
+
+// Synthesized impact, KO, and special sounds; throttled per kind so rapid hits don't stack into noise
+function playSfx(kind) {
+  if (!window.AudioContext) return;
+  if (!sfxContext) sfxContext = new window.AudioContext();
+  if (sfxContext.state === "suspended") sfxContext.resume().catch(() => {});
+  const context = sfxContext;
+  const now = context.currentTime;
+  if (now - (sfxLastPlayed[kind] ?? -Infinity) < SFX_COOLDOWN[kind]) return;
+  sfxLastPlayed[kind] = now;
+  if (kind === "hit") {
+    playNoiseBurst(context, now, 0.09, 0.5, 1800);
+    playPitchSweep(context, now, 0.12, 180, 60, 0.45, "sine");
+  } else if (kind === "heavy") {
+    playNoiseBurst(context, now, 0.16, 0.8, 1200);
+    playPitchSweep(context, now, 0.22, 140, 40, 0.7, "sine");
+  } else if (kind === "ko") {
+    playPitchSweep(context, now, 1.2, 520, 40, 0.3, "sawtooth");
+    playNoiseBurst(context, now + 0.05, 0.6, 0.35, 900);
+  } else if (kind === "special") {
+    playPitchSweep(context, now, 0.55, 300, 1400, 0.22, "triangle");
+    playNoiseBurst(context, now, 0.4, 0.18, 4000);
+  }
+}
+
 async function startMusic() {
   if (!musicEnabled) return;
   if (!window.AudioContext) {
@@ -187,6 +260,13 @@ async function startMusic() {
     musicMasterGain.gain.value = 0.0001;
     musicFilter.connect(musicMasterGain);
     musicMasterGain.connect(compressor);
+    const reverb = musicContext.createConvolver();
+    reverb.buffer = createReverbImpulse(musicContext, 2.4, 2.8);
+    const wet = musicContext.createGain();
+    wet.gain.value = 0.28;
+    musicMasterGain.connect(reverb);
+    reverb.connect(wet);
+    wet.connect(compressor);
     compressor.connect(musicContext.destination);
   }
   if (musicContext.state !== "running") await musicContext.resume();
@@ -278,18 +358,18 @@ function isLowEndGpu() {
 const lowEndGpu = isLowEndGpu();
 let renderer;
 try {
-  renderer = new THREE.WebGLRenderer({ antialias: !lowEndGpu, powerPreference: "high-performance" });
+  renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
 } catch (error) {
   if (!(error instanceof Error) || !/webgl|context/i.test(error.message)) throw error;
   graphicsErrorMessage.textContent = "3D graphics could not start. Close other 3D tabs or enable browser hardware acceleration, then reload.";
   graphicsError.hidden = false;
   return;
 }
-const shadowsEnabled = !lowEndGpu;
-const renderQuality = { height: 1440, fps: 60 };
+const shadowsEnabled = true;
+const renderQuality = { height: 1440, fps: lowEndGpu ? 30 : 60 };
 let frameInterval = 1000 / renderQuality.fps;
 // Fraction of the full (display-sized) pixel buffer used at each adaptive step; kept high so fights stay sharp
-const PIXEL_SCALE_STEPS = [1, 0.85];
+const PIXEL_SCALE_STEPS = [1, 0.85, 0.7];
 let adaptiveIndex = 0;
 let adaptiveFrameMs = 16;
 let lastScaleChange = 0;
@@ -311,18 +391,19 @@ function setRenderQuality(height, fps) {
 }
 
 // Lowers the pixel buffer when frames run slow and restores it when there is headroom
+// Only steps up when clearly over budget and restores slowly, so the buffer doesn't ping-pong (visible flicker)
 function adaptRenderScale(frameMs, now) {
   adaptiveFrameMs = adaptiveFrameMs * 0.95 + frameMs * 0.05;
-  if (now - lastScaleChange < 2500) return;
-  if (adaptiveFrameMs > 33 && adaptiveIndex < PIXEL_SCALE_STEPS.length - 1) adaptiveIndex += 1;
-  else if (adaptiveFrameMs < 14 && adaptiveIndex > 0) adaptiveIndex -= 1;
+  if (now - lastScaleChange < 4000) return;
+  if (adaptiveFrameMs > 28 && adaptiveIndex < PIXEL_SCALE_STEPS.length - 1) adaptiveIndex += 1;
+  else if (adaptiveFrameMs < 11 && adaptiveIndex > 0) adaptiveIndex -= 1;
   else return;
   lastScaleChange = now;
   applyRenderQuality();
 }
 
 renderer.shadowMap.enabled = shadowsEnabled;
-renderer.shadowMap.type = THREE.PCFShadowMap;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.3;
@@ -341,7 +422,7 @@ let spaceBattle;
 const backgroundShips = [];
 const backgroundShots = [];
 
-const camera = new THREE.PerspectiveCamera(42, window.innerWidth / window.innerHeight, 0.1, 1200);
+const camera = new THREE.PerspectiveCamera(42, window.innerWidth / window.innerHeight, 0.5, 3000);
 camera.position.set(0, 10.8, 25.5);
 camera.lookAt(0, 1.4, 0);
 
@@ -353,7 +434,7 @@ pmremGenerator.dispose();
 const keyLight = new THREE.DirectionalLight("#fff1d1", 3.2);
 keyLight.position.set(-5, 11, 8);
 keyLight.castShadow = shadowsEnabled;
-keyLight.shadow.mapSize.set(1024, 1024);
+keyLight.shadow.mapSize.set(2048, 2048);
 keyLight.shadow.bias = -0.0008;
 keyLight.shadow.normalBias = 0.03;
 Object.assign(keyLight.shadow.camera, { left: -24, right: 24, top: 24, bottom: -24, near: 1, far: 60 });
@@ -383,7 +464,7 @@ scene.add(arena);
 const realmBackdrop = new THREE.Group();
 scene.add(realmBackdrop);
 const streamedDecor = [];
-const ARENA_STREAM_RANGE = 70;
+const ARENA_STREAM_RANGE = 140;
 const arenaSurfaces = [];
 const arenaPlanets = [];
 const galaxyBattlePlatforms = {};
@@ -398,6 +479,12 @@ let hiddenCrewFighters = [];
 let fighterPreview = null;
 let secretPowerUp = null;
 let battleMode = "explore";
+// Per-mode rule overrides; null means the engine default. Read through currentRules().
+const DEFAULT_RULES = { fighters: null, stocks: null, speed: 1, damage: 1, gravity: 1, time: 180 };
+let battleRules = DEFAULT_RULES;
+function currentRules() {
+  return secretChallengeActive || battleMode === "online" ? DEFAULT_RULES : battleRules;
+}
 let selectedFighter = "bumble";
 const arenaCount = 200;
 let arenaIndex = Math.floor(Math.random() * arenaCount);
@@ -2063,8 +2150,8 @@ function createArena(index = arenaIndex) {
   portalLight.color.set(theme.portal);
   cyanLight.color.set(theme.glow);
 
-  const stone = material(theme.stone, 0.72, 0.18);
-  const floor = material(theme.floor, 0.52, 0.24);
+  const stone = material(theme.stone, 0.5, 0.22);
+  const floor = material(theme.floor, 0.28, 0.35, { envMapIntensity: 1.4, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
   const trim = material(theme.trim, 0.3, 0.46, { emissive: theme.trim, emissiveIntensity: 0.48 });
   
   const platformPosition = getGalaxyBattlePlatformPosition(index);
@@ -3328,7 +3415,7 @@ function makeFighter(kind, index, spawnIndex = index) {
   return {
     kind, visual, x, y: 0.08, z, swordTier, spawnIndex,
     vx: 0, vy: 0, vz: 0, facing: x < 0 ? 1 : -1,
-    hp: 100, damage: 0, stocks: kind === "entity" ? 4 : 3, grounded: true, cooldown: 0, specialCooldown: 0,
+    hp: 100, damage: 0, stocks: currentRules().stocks ?? (kind === "entity" ? 4 : 3), maxStocks: currentRules().stocks ?? (kind === "entity" ? 4 : 3), grounded: true, cooldown: 0, specialCooldown: 0,
     invulnerable: index === 0 && secretChallengeActive ? 2.5 : 0,
     attackPose: 0, kickPose: 0, poseTimer: 0, crouching: false, hitFlash: 0, slipTimer: 0, powerBoost: 0, respawn: 0, falling: false, eliminated: false,
     cpuThinkTime: Math.random() * 0.25, cpuStuckTime: 0, cpuDodgeTime: 0, cpuDodgeDir: 1, cpuLastX: x, cpuLastZ: z,
@@ -3394,7 +3481,7 @@ function updateHud() {
     const fighter = fighters[index];
     document.querySelector(selectors.panel).hidden = !fighter;
     if (!fighter) return;
-    const maxStocks = fighter.kind === "entity" ? 4 : 3;
+    const maxStocks = fighter.maxStocks;
     document.querySelector(selectors.name).textContent = characters[fighter.kind].name;
     document.querySelector(selectors.damage).textContent = `${Math.floor(fighter.damage)}%`;
     const hpMeter = document.querySelector(selectors.hp);
@@ -3498,7 +3585,7 @@ function startMatch(opponentOverride = null, randomizeArena = false) {
   const remotes = battleMode === "online" ? onlineRemotes : [];
   const fighterCount = remotes.length
     ? remotes.length + 1
-    : secretChallengeActive || battleMode === "split" || battleMode === "online" ? 2 : battleMode === "cpu" ? 6 : battleMode === "coop" ? COOP_FIGHTER_COUNT : 4;
+    : secretChallengeActive || battleMode === "split" || battleMode === "online" ? 2 : battleMode === "coop" ? COOP_FIGHTER_COUNT : currentRules().fighters ?? (battleMode === "cpu" ? 6 : 4);
   fighters.push(makeFighter(selectedFighter, 0, battleMode === "online" ? onlineSlot : 0));
   if (battleMode === "coop") fighters[0].team = "player";
   for (let index = 1; index < fighterCount; index += 1) {
@@ -3551,7 +3638,7 @@ function startMatch(opponentOverride = null, randomizeArena = false) {
   camera.position.set(0, 7.2, 10.5);
   camera.lookAt(0, 3.6, -4.2);
   portalIntroActive = true;
-  matchTime = 180;
+  matchTime = currentRules().time;
   document.querySelector("#match-clock").textContent = "3:00";
   specialCameraFocus = null;
   displayedSecond = -1;
@@ -3745,7 +3832,7 @@ function launchProjectile(fighter, options = {}) {
     life,
     damage,
     force,
-    hitRadius: radius + 0.55,
+    hitRadius: radius,
     hazard,
     boomerang,
     homing,
@@ -3769,7 +3856,6 @@ function spawnRemoteProjectile(fighter, data) {
   });
 }
 
-const collisionCenter = new THREE.Vector3();
 const projectileStart = new THREE.Vector3();
 
 function spawnAbilityRing(fighter, color, duration = 0.45) {
@@ -3794,7 +3880,7 @@ function applyAreaAbility(fighter, { radius, damage, force, color, pull = false 
     if (target === fighter || target.eliminated || target.respawn > 0) continue;
     const dx = target.x - fighter.x;
     const dz = target.z - fighter.z;
-    if (Math.hypot(dx, dz) > radius || Math.abs(target.y - fighter.y) > 2.2) continue;
+    if (Math.hypot(dx, dz) > radius + FIGHTER_HURT_RADIUS || Math.abs(target.y - fighter.y) > 2.2) continue;
     if (!hitTarget(fighter, target, damage * characters[fighter.kind].power * boost, force) || target.remote) continue;
     const toward = pull ? -1 : 1;
     target.vx += Math.sign(dx || fighter.facing) * force * 0.45 * toward;
@@ -4247,6 +4333,7 @@ function updateDash(fighter, delta) {
 function useSpecialAbility(fighter) {
   const character = characters[fighter.kind];
   createSpeechBubble(fighter, `${character.specialName}!`);
+  playSfx("special");
   fighter.poseTimer = 0.72;
   const boost = fighter.powerBoost > 0 ? 1.7 : 1;
   const handler = uniqueSpecialMechanics[fighter.kind];
@@ -4408,12 +4495,12 @@ function hitTarget(attacker, target, damage, force) {
     sendOnlineHit(target.remoteSlot, damage, force);
     target.hitFlash = 0.24;
     spawnImpact(target, damage >= 10);
-    document.querySelector("#battle-status").textContent = `${characters[attacker.kind].name} landed a hit!`;
-    return true;
+    playSfx(damage >= 10 ? "heavy" : "hit");
   }
   if (battleMode === "cpu" && target === fighters[0] && fighters.indexOf(attacker) > 0) {
     damage *= cpuLevelFor(attacker).damage;
   }
+  damage *= currentRules().damage;
   target.damage += damage;
   target.hp = Math.max(0, target.hp - damage);
   const direction = target.x >= attacker.x ? 1 : -1;
@@ -4431,6 +4518,7 @@ function hitTarget(attacker, target, damage, force) {
   target.grounded = false;
   target.hitFlash = 0.24;
   spawnImpact(target, damage >= 10);
+  playSfx(damage >= 10 ? "heavy" : "hit");
   hudDirty = true;
   document.querySelector("#battle-status").textContent = `${characters[attacker.kind].name} landed a hit!`;
   if (target.hp <= 0) beginKnockout(target, "was knocked out at 0 HP!");
@@ -4439,6 +4527,7 @@ function hitTarget(attacker, target, damage, force) {
 
 function beginKnockout(fighter, reason) {
   if (fighter.eliminated || fighter.respawn > 0) return;
+  playSfx("ko");
   fighter.falling = true;
   fighter.respawn = 1.35;
   fighter.knockoutElapsed = 0;
@@ -4459,6 +4548,13 @@ function tryActivateSecretSeal(fighter) {
   document.querySelector("#screen-reader-status").textContent = "The seal breaks open. A hidden portal appears!";
 }
 
+function inMeleeReach(fighter, opponent) {
+  const dx = opponent.x - fighter.x;
+  const dz = opponent.z - fighter.z;
+  const gap = Math.hypot(dx, dz) - FIGHTER_HURT_RADIUS;
+  return gap < MELEE_REACH && Math.abs(dz) < MELEE_WIDTH && dx * fighter.facing > -0.65 && Math.abs(opponent.y - fighter.y) < 1.5 * FIGHTER_SCALE;
+}
+
 function attack(fighter, target, special = false) {
   if (fighter.cooldown > 0 || !matchActive) return;
   if (special && fighter.specialCooldown > 0) return;
@@ -4475,14 +4571,8 @@ function attack(fighter, target, special = false) {
   fighter.kickPose = 0.36;
 
   if (!target) {
-    const reach = 2.15 * FIGHTER_SCALE;
     target = fighters
-      .filter((opponent) => opponent !== fighter && !opponent.eliminated && opponent.respawn <= 0)
-      .filter((opponent) => {
-        const dx = opponent.x - fighter.x;
-        const dz = opponent.z - fighter.z;
-        return Math.hypot(dx, dz) < reach && Math.abs(dz) < 1.75 * FIGHTER_SCALE && dx * fighter.facing > -0.65 && Math.abs(opponent.y - fighter.y) < 1.5 * FIGHTER_SCALE;
-      })
+      .filter((opponent) => opponent !== fighter && !opponent.eliminated && opponent.respawn <= 0 && inMeleeReach(fighter, opponent))
       .sort((a, b) => (a.x - fighter.x) ** 2 + (a.z - fighter.z) ** 2 - (b.x - fighter.x) ** 2 - (b.z - fighter.z) ** 2)[0]
       || nearestOpponent(fighter);
   }
@@ -4490,18 +4580,14 @@ function attack(fighter, target, special = false) {
     tryActivateSecretSeal(fighter);
     return;
   }
-  const dx = target.x - fighter.x;
-  const dz = target.z - fighter.z;
-  const inReach = Math.hypot(dx, dz) < 2.15 * FIGHTER_SCALE;
-  const inFront = dx * fighter.facing > -0.65;
-  const inHeight = Math.abs(target.y - fighter.y) < 1.5 * FIGHTER_SCALE;
-  if (inReach && Math.abs(dz) < 1.75 * FIGHTER_SCALE && inFront && inHeight) {
+  if (inMeleeReach(fighter, target)) {
     const boost = fighter.powerBoost > 0 ? 1.7 : 1;
     const damage = fighter.swordTier ? fighter.swordTier.damage : 7 * characters[fighter.kind].power * boost;
     hitTarget(fighter, target, damage, 4.4);
   }
   tryActivateSecretSeal(fighter);
 }
+
 
 function nearestOpponent(fighter) {
   let nearest = null;
@@ -4571,10 +4657,10 @@ function respawn(fighter, index) {
 }
 
 const difficultyLevels = {
-  easy: { label: "Easy", speed: 0.85, thinkMin: 0.5, thinkRange: 0.4, strikeRange: 2.0, specialChance: 0.08, jumpChance: 0.05, damage: 0.7, edgeCaution: 2 },
-  normal: { label: "Normal", speed: 1, thinkMin: 0.35, thinkRange: 0.35, strikeRange: 2.2, specialChance: 0.18, jumpChance: 0.1, damage: 1, edgeCaution: 0.9 },
-  hard: { label: "Hard", speed: 1.12, thinkMin: 0.2, thinkRange: 0.15, strikeRange: 2.35, specialChance: 0.3, jumpChance: 0.18, damage: 1.2, edgeCaution: 0.86 },
-  nightmare: { label: "Nightmare", speed: 1.25, thinkMin: 0.1, thinkRange: 0.1, strikeRange: 2.5, specialChance: 0.45, jumpChance: 0.28, damage: 1.4, edgeCaution: 0.8 }
+  easy: { label: "Easy", speed: 0.85, thinkMin: 0.5, thinkRange: 0.4, strikeRange: 2.0, specialChance: 0.08, jumpChance: 0.05, damage: 0.7, edgeCaution: 2, mistakeChance: 0.3 },
+  normal: { label: "Normal", speed: 1, thinkMin: 0.35, thinkRange: 0.35, strikeRange: 2.2, specialChance: 0.18, jumpChance: 0.1, damage: 1, edgeCaution: 0.9, mistakeChance: 0.18 },
+  hard: { label: "Hard", speed: 1.12, thinkMin: 0.2, thinkRange: 0.15, strikeRange: 2.35, specialChance: 0.3, jumpChance: 0.18, damage: 1.2, edgeCaution: 0.86, mistakeChance: 0.08 },
+  nightmare: { label: "Nightmare", speed: 1.25, thinkMin: 0.1, thinkRange: 0.1, strikeRange: 2.5, specialChance: 0.45, jumpChance: 0.28, damage: 1.4, edgeCaution: 0.8, mistakeChance: 0.03 }
 };
 let cpuDifficulty = "normal";
 
@@ -4623,8 +4709,8 @@ function readInput(fighter, index, delta) {
     const nearRim = Math.hypot(fighter.x, fighter.z) > floorRadius * level.edgeCaution;
     // Always turn toward the target so attacks land where the fighter is actually facing
     if (Math.abs(dx) > 0.3) fighter.facing = Math.sign(dx);
-    horizontal = Math.abs(dx) > 1.7 ? Math.sign(dx) : 0;
-    depth = Math.abs(dz) > 1.1 ? Math.sign(dz) : 0;
+    horizontal = Math.abs(dx) > 1.1 ? Math.sign(dx) : 0;
+    depth = Math.abs(dz) > 0.7 ? Math.sign(dz) : 0;
     if (nearRim) {
       horizontal = -Math.sign(fighter.x) * (Math.abs(fighter.x) > 0.5 ? 1 : 0);
       depth = -Math.sign(fighter.z) * (Math.abs(fighter.z) > 0.5 ? 1 : 0);
@@ -4639,8 +4725,9 @@ function readInput(fighter, index, delta) {
       fighter.cpuStuckTime = Math.max(0, fighter.cpuStuckTime - delta * 2);
     }
     if (fighter.cpuStuckTime > 0.35 && fighter.cpuDodgeTime <= 0) {
-      fighter.cpuDodgeTime = 0.7;
-      fighter.cpuDodgeDir = Math.random() < 0.5 ? -1 : 1;
+      // Alternate sides each time so the CPU works around a blocker instead of pushing into the same wall
+      fighter.cpuDodgeTime = 0.9;
+      fighter.cpuDodgeDir = -(fighter.cpuDodgeDir || 1);
       fighter.cpuStuckTime = 0;
       if (fighter.grounded) fighter.vy = 9.2;
       fighter.grounded = false;
@@ -4651,13 +4738,23 @@ function readInput(fighter, index, delta) {
       horizontal = Math.abs(dz) > 0.001 ? -Math.sign(dz) * side : 0;
       depth = Math.abs(dx) > 0.001 ? Math.sign(dx) * side : 0;
     }
+    // A CPU "mistake" is a brief fumble: it stops moving and cannot attack until it recovers
+    fighter.cpuMistakeTime = Math.max(0, (fighter.cpuMistakeTime || 0) - delta);
+    if (fighter.cpuMistakeTime > 0) {
+      horizontal = 0;
+      depth = 0;
+    }
     fighter.cpuThinkTime -= delta;
     if (fighter.cpuThinkTime <= 0) {
       fighter.cpuThinkTime = level.thinkMin + Math.random() * level.thinkRange;
+      if (fighter.cpuMistakeTime <= 0 && Math.random() < level.mistakeChance) {
+        fighter.cpuMistakeTime = 0.5 + Math.random() * 0.6;
+      }
+      const blundering = fighter.cpuMistakeTime > 0;
       const facingTarget = Math.abs(dx) < 0.6 || Math.sign(dx) === fighter.facing;
-      strike = !nearRim && distance < level.strikeRange && facingTarget && Math.abs(dz) < 1.6;
-      special = !nearRim && distance < 4 && facingTarget && Math.random() < level.specialChance;
-      jump = fighter.grounded && !nearRim && Math.random() < level.jumpChance;
+      strike = !blundering && !nearRim && distance < level.strikeRange && facingTarget && Math.abs(dz) < 1.6;
+      special = !blundering && !nearRim && distance < 4 && facingTarget && Math.random() < level.specialChance;
+      jump = fighter.grounded && !nearRim && !blundering && Math.random() < level.jumpChance;
     }
   }
 
@@ -4665,7 +4762,7 @@ function readInput(fighter, index, delta) {
     horizontal = 0;
     depth = 0;
   }
-  const speed = characters[fighter.kind].speed * (battleMode === "local" ? 0.5 : 1) * 1.5 * (isCpu ? cpuLevelFor(fighter).speed : 1);
+  const speed = characters[fighter.kind].speed * (battleMode === "local" ? 0.5 : 1) * currentRules().speed * 1.5 * (isCpu ? cpuLevelFor(fighter).speed : 1);
   fighter.vx = (fighter.vx + horizontal * speed * delta * 8) * Math.exp(-(horizontal ? 3.2 : 7) * delta);
   fighter.vz = (fighter.vz + depth * speed * delta * 6) * Math.exp(-(depth ? 3.8 : 7) * delta);
   fighter.vx = THREE.MathUtils.clamp(fighter.vx, -speed, speed);
@@ -4768,7 +4865,7 @@ function updateFighter(fighter, index, delta, elapsed) {
   if (fighter.respawn > 0) return;
   const wasGrounded = fighter.grounded;
   const previousY = fighter.y;
-  fighter.vy = fighter.flight ? THREE.MathUtils.clamp((3.4 - fighter.y) * 2.5, -2, 3) : fighter.vy - 23 * delta;
+  fighter.vy = fighter.flight ? THREE.MathUtils.clamp((3.4 - fighter.y) * 2.5, -2, 3) : fighter.vy - 23 * currentRules().gravity * delta;
   if (fighter.flight) {
     fighter.flight.timer -= delta;
     if (fighter.flight.timer <= 0) fighter.flight = null;
@@ -4942,6 +5039,14 @@ function attackLimbOffset(style, limb, swing, facing) {
 
 function animateFighterBody(fighter, elapsed) {
   const body = fighter.visual.userData.body;
+  const visualData = fighter.visual.userData;
+  const dt = Math.min(0.05, Math.max(0, elapsed - (visualData.lastAnimElapsed ?? elapsed)));
+  visualData.lastAnimElapsed = elapsed;
+  // Landing squash: compress briefly when a fighter touches down, then recover
+  if (fighter.grounded && visualData.airborne) visualData.landSquash = 0.22;
+  visualData.airborne = !fighter.grounded;
+  visualData.landSquash = Math.max(0, (visualData.landSquash || 0) - dt * 1.6);
+  const squash = visualData.landSquash;
   const movement = Math.min(1, Math.hypot(fighter.vx, fighter.vz) / characters[fighter.kind].speed);
   const swing = fighter.attackPose > 0 ? Math.sin((fighter.attackPose / 0.55) * Math.PI) : 0;
   const kick = fighter.kickPose > 0 ? Math.sin((fighter.kickPose / 0.36) * Math.PI) : 0;
@@ -4951,7 +5056,11 @@ function animateFighterBody(fighter, elapsed) {
   const crouchDrop = fighter.crouching ? -0.34 : 0;
   const idleBreath = Math.sin(elapsed * 3.1 + fighter.cpuThinkTime) * 0.03 * (1 - movement);
   body.position.y = (fighter.grounded ? Math.abs(Math.sin(elapsed * 12)) * 0.07 * movement + idleBreath : 0) + crouchDrop + pose * 0.14;
-  body.scale.set(fighter.crouching ? 1.08 : 1, fighter.crouching ? 0.78 : 1, fighter.crouching ? 1.06 : 1);
+  body.scale.set(
+    (fighter.crouching ? 1.08 : 1) * (1 + squash * 0.6),
+    (fighter.crouching ? 0.78 : 1) * (1 - squash),
+    (fighter.crouching ? 1.06 : 1) * (1 + squash * 0.6)
+  );
   if (fighter.slipTimer > 0) {
     body.rotation.z = fighter.facing * 1.15;
     body.rotation.x = -0.55;
@@ -4969,10 +5078,12 @@ function animateFighterBody(fighter, elapsed) {
     const kickOffset = isFrontLeg ? kick * -fighter.facing * 1.18 : 0;
     const poseOffset = isArm ? pose * -limb.userData.side * 0.95 : 0;
     const crouchOffset = fighter.crouching && isArm ? -limb.userData.side * 0.45 : 0;
-    limb.rotation.z = limb.userData.restRotationZ
+    const targetZ = limb.userData.restRotationZ
       + Math.sin(elapsed * 11 + gaitPhase) * 0.56 * movement
       + Math.cos(elapsed * 18) * swing * -fighter.facing * 0.34
       + kickOffset + poseOffset + crouchOffset + attackLimbOffset(attackStyle, limb, swing, fighter.facing);
+    // Ease toward the target so limbs carry a little weight and follow-through instead of snapping
+    limb.rotation.z += (targetZ - limb.rotation.z) * (1 - Math.exp(-dt * 22));
   });
   body.rotation.y = Math.sin(elapsed * 5.5 + fighter.cpuThinkTime) * 0.1 * movement
     + swing * fighter.facing * 0.18 + pose * fighter.facing * 0.22;
@@ -5089,10 +5200,7 @@ function updateProjectiles(delta) {
           const target = fighters[j];
           if (target.eliminated || target.portalEntry > 0 || target.respawn > 0 || target.invulnerable > 0) continue;
           if (target === projectile.owner && projectile.armTimer > 0) continue;
-          const dx = projectile.mesh.position.x - target.x;
-          const dy = projectile.mesh.position.y - (target.y + 0.3);
-          const dz = projectile.mesh.position.z - target.z;
-          if (dx * dx + dy * dy + dz * dz < projectile.hitRadius * projectile.hitRadius) {
+          if (pointInFighterHurtbox(projectile.mesh.position, target, projectile.hitRadius)) {
             target.slipTimer = 0.85;
             target.vy = 5.4;
             target.grounded = false;
@@ -5146,8 +5254,7 @@ function updateProjectiles(delta) {
       let closestTime = Infinity;
       for (const target of projectile.visualOnly || hitWall || projectile.mesh.position.y <= 0.1 ? [] : fighters) {
         if (target === projectile.owner || target.eliminated || target.respawn > 0) continue;
-        collisionCenter.set(target.x, target.y + 1.3 * FIGHTER_SCALE, target.z);
-        const time = segmentSphereHitTime(projectileStart, projectile.mesh.position, collisionCenter, projectile.hitRadius);
+        const time = segmentHitsFighterHurtbox(projectileStart, projectile.mesh.position, target, projectile.hitRadius);
         if (time !== null && time < closestTime) {
           closestTime = time;
           closestTarget = target;
@@ -5294,7 +5401,7 @@ const splitRig = {
   focus: new THREE.Vector3(0, 1.35, 0),
   position: new THREE.Vector3()
 };
-const splitCamera = new THREE.PerspectiveCamera(42, 1, 0.1, 500);
+const splitCamera = new THREE.PerspectiveCamera(42, 1, 0.5, 500);
 
 function followFighterCamera(rig, cam, subject, delta) {
   cam.clearViewOffset();
@@ -5758,6 +5865,8 @@ function startExplore() {
   explore.arenaWasVisible = arena.visible;
   explore.backgroundColor = scene.background.clone();
   explore.fogColor = scene.fog.color.clone();
+  explore.fogDensity = scene.fog.density;
+  scene.fog.density = EXPLORE_FOG_DENSITY;
   scene.background.set("#02030a");
   scene.fog.color.copy(scene.background);
   arena.visible = false;
@@ -5800,7 +5909,7 @@ function disposeExploreWorld(world) {
   arena.visible = world.arenaWasVisible;
   scene.background.copy(world.backgroundColor);
   scene.fog.color.copy(world.fogColor);
-  starField.position.set(0, 0, 0);
+  scene.fog.density = world.fogDensity;
   galaxyBackdrop.position.set(-3, 10, -43);
   camera.up.set(0, 1, 0);
   document.querySelector("#explore-minimap").hidden = true;
@@ -5952,7 +6061,8 @@ function resolveExplorePlanets(world) {
 
 const EXPLORE_PLANET_CLEARANCE = 2.2;
 
-const EXPLORE_GALAXY_SCALE = 1.8;
+const EXPLORE_GALAXY_SCALE = 3.6;
+const EXPLORE_FOG_DENSITY = 0.0012;
 const EXPLORE_BOUNDS = 260 * EXPLORE_GALAXY_SCALE;
 
 function resolveExploreBounds(world) {
@@ -6494,9 +6604,13 @@ function frame(timestamp = 0) {
       } else {
         shockwave.material.opacity = 0;
       }
-      fighterPreview.traverse((part) => {
-        if (part.userData.spin) part.rotation.y += delta * part.userData.spin;
-      });
+      if (!fighterPreview.userData.spinParts) {
+        fighterPreview.userData.spinParts = [];
+        fighterPreview.traverse((part) => {
+          if (part.userData.spin) fighterPreview.userData.spinParts.push(part);
+        });
+      }
+      for (const part of fighterPreview.userData.spinParts) part.rotation.y += delta * part.userData.spin;
       updatePreviewSpecial(fighterPreview, elapsed, delta);
       animateBlink(fighterPreview, elapsed);
     }
@@ -6881,6 +6995,9 @@ function playDeathCutscene(onDone) {
   };
   const timer = window.setTimeout(finish, deathCutsceneMs);
   hint.textContent = "Click to skip";
+  const screen = findBattleMode(activeModeId).death;
+  document.querySelector("#death-eyebrow").textContent = screen.eyebrow;
+  document.querySelector("#death-title").textContent = screen.title;
   clearInputState();
   overlay.addEventListener("click", skip);
   overlay.hidden = false;
@@ -7035,36 +7152,63 @@ document.querySelector("#rematch").addEventListener("click", () => {
 });
 document.querySelector("#return-to-select").addEventListener("click", showSelection);
 document.querySelector("#return-through-portal").addEventListener("click", showSelection);
-const battleModeCycle = [
-  { id: "explore", label: "Adventure: Entity.exe hunt", short: "ADVENTURE" },
-  { id: "cpu", label: "Solo vs. 5 CPUs", short: "SOLO VS CPUS" },
-  { id: "coop", label: "Co-op: you + 2 AI vs Entity.exe", short: "CO-OP BOSS" },
-  { id: "local", label: "Local 4-player", short: "LOCAL 4-PLAYER" },
-  { id: "split", label: "Split-screen 1v1", short: "SPLIT-SCREEN 1V1" },
-  { id: "online", label: "Online lobby: 2–6 players", short: "ONLINE LOBBY" }
+// Each mode maps to an engine (battleMode) plus rule overrides read through currentRules().
+// death.eyebrow / death.title are shown on the defeat screen for that mode
+const BATTLE_MODES = [
+  { id: "adventure", group: "Adventure", label: "Adventure", engine: "explore", death: { eyebrow: "DRIFTED OFF", title: "YOUR EXPLORER SHIP WAS DESTROYED." } },
+  { id: "standard", group: "Solo vs CPUs", label: "Standard brawl", engine: "cpu", death: { eyebrow: "KNOCKED OUT", title: "THE CPU TOOK THIS ONE." } },
+  { id: "speed-rush", group: "Solo vs CPUs", label: "Speed rush", engine: "cpu", rules: { speed: 1.4 }, death: { eyebrow: "OUTPACED", title: "TOO FAST FOR YOUR REFLEXES." } },
+  { id: "heavy-hitters", group: "Solo vs CPUs", label: "Heavy hitters", engine: "cpu", rules: { damage: 1.5 }, death: { eyebrow: "CRUSHED", title: "ONE HEAVY HIT TOO MANY." } },
+  { id: "marathon", group: "Solo vs CPUs", label: "Marathon", engine: "cpu", rules: { time: 480 }, death: { eyebrow: "WORN DOWN", title: "THE LONG HAUL ENDED HERE." } },
+  { id: "duel", group: "Solo vs CPUs", label: "Duel", engine: "cpu", rules: { fighters: 2 }, death: { eyebrow: "DUELED OUT", title: "ONE-ON-ONE, NO SECOND CHANCES." } },
+  { id: "local-4p", group: "Local multiplayer", label: "Local 4-player", engine: "local", death: { eyebrow: "ELIMINATED", title: "THE COUCH CREW HAS YOU BEAT." } },
+  { id: "split-1v1", group: "Split-screen", label: "Split 1v1", engine: "split", death: { eyebrow: "SPLIT DOWN", title: "YOUR SIDE OF THE SCREEN WENT DARK." } },
+  { id: "split-blitz", group: "Split-screen", label: "Split blitz", engine: "split", rules: { stocks: 1 }, death: { eyebrow: "BLITZED", title: "ONE STOCK, ONE CHANCE, GONE." } },
+  { id: "coop-boss", group: "Co-op", label: "Co-op boss", engine: "coop", death: { eyebrow: "BOSS WON", title: "THE CREW COULD NOT HOLD THE LINE." } },
+  { id: "coop-survival", group: "Co-op", label: "Co-op survival", engine: "coop", rules: { stocks: 2 }, death: { eyebrow: "OVERRUN", title: "THE WAVES KEPT COMING." } },
+  { id: "multiplayer", group: "Online", label: "Online lobby", engine: "online", death: { eyebrow: "DISCONNECTED", title: "YOUR ONLINE RUN ENDED." } }
 ];
+let activeModeId = "adventure";
+function findBattleMode(modeId) {
+  return BATTLE_MODES.find((mode) => mode.id === modeId) ?? BATTLE_MODES[0];
+}
 function selectBattleMode(modeId) {
-  if (modeId === "online" && !isSignedIn()) {
+  const mode = findBattleMode(modeId);
+  if (mode.engine === "online" && !isSignedIn()) {
     openAccountFor("Sign up or log in to play multiplayer online.");
+    syncBattleModeUi();
     return;
   }
-  battleMode = modeId;
+  activeModeId = mode.id;
+  battleMode = mode.engine;
+  battleRules = { ...DEFAULT_RULES, ...(mode.rules ?? {}) };
   syncBattleModeUi();
 }
+function populateBattleModeButtons() {
+  const grid = document.querySelector("#mode-grid");
+  BATTLE_MODES.forEach((mode) => {
+    const chip = document.createElement("button");
+    chip.type = "button";
+    chip.className = "mode-chip";
+    chip.dataset.mode = mode.id;
+    chip.textContent = mode.label;
+    chip.addEventListener("click", () => selectBattleMode(mode.id));
+    grid.append(chip);
+  });
+}
 function syncBattleModeUi() {
-  const current = battleModeCycle.find((mode) => mode.id === battleMode);
+  const current = findBattleMode(activeModeId);
   document.querySelector("#mode-label").textContent = current.label;
-  document.querySelectorAll(".mode-tab").forEach((tab) => {
-    const locked = tab.dataset.mode === "online" && !isSignedIn();
-    tab.setAttribute("aria-pressed", String(tab.dataset.mode === battleMode));
-    tab.classList.toggle("locked", locked);
-    tab.title = locked ? "Sign up or log in to play multiplayer" : "";
+  document.querySelectorAll(".mode-chip").forEach((chip) => {
+    const mode = findBattleMode(chip.dataset.mode);
+    const locked = mode.engine === "online" && !isSignedIn();
+    chip.setAttribute("aria-pressed", String(mode.id === current.id));
+    chip.classList.toggle("locked", locked);
+    chip.title = locked ? "Sign up or log in to play multiplayer" : mode.label;
   });
   updateControlsHint();
 }
-document.querySelectorAll(".mode-tab").forEach((tab) => {
-  tab.addEventListener("click", () => selectBattleMode(tab.dataset.mode));
-});
+populateBattleModeButtons();
 syncBattleModeUi();
 
 function onlineSnapshot(fighter) {
@@ -7175,14 +7319,21 @@ setOnlineListeners({
 initOnlineUi();
 restoreSession();
 
-document.querySelector("#resolution-select").addEventListener("change", (event) => {
-  setRenderQuality(Number(event.target.value), renderQuality.fps);
+document.querySelectorAll(".choice-group").forEach((group) => {
+  const setting = group.dataset.setting;
+  const buttons = group.querySelectorAll("button");
+  const syncPressed = () => buttons.forEach((button) => {
+    button.setAttribute("aria-pressed", String(Number(button.dataset.value) === renderQuality[setting]));
+  });
+  buttons.forEach((button) => {
+    button.addEventListener("click", () => {
+      const next = { ...renderQuality, [setting]: Number(button.dataset.value) };
+      setRenderQuality(next.height, next.fps);
+      syncPressed();
+    });
+  });
+  syncPressed();
 });
-document.querySelector("#fps-select").addEventListener("change", (event) => {
-  setRenderQuality(renderQuality.height, Number(event.target.value));
-});
-document.querySelector("#resolution-select").value = String(renderQuality.height);
-document.querySelector("#fps-select").value = String(renderQuality.fps);
 setRenderQuality(renderQuality.height, renderQuality.fps);
 document.querySelector("#arena-previous").addEventListener("click", () => changeArena(-1));
 document.querySelector("#arena-next").addEventListener("click", () => changeArena(1));

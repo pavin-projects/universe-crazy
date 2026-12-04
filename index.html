@@ -195,19 +195,12 @@
           </button>
         </div>
         <div class="mode-row">
-        <div><span class="fighter-type">BATTLE MODE</span><strong id="mode-label">Adventure: Entity.exe hunt</strong></div>
-          <div class="mode-tabs" role="group" aria-label="Choose battle mode">
-            <button class="mode-tab" type="button" data-mode="explore" aria-pressed="true">Adventure</button>
-            <button class="mode-tab" type="button" data-mode="cpu" aria-pressed="false">Standard fight</button>
-            <button class="mode-tab" type="button" data-mode="coop" aria-pressed="false">Co-op boss</button>
-            <button class="mode-tab" type="button" data-mode="local" aria-pressed="false">Local 4-player</button>
-            <button class="mode-tab" type="button" data-mode="split" aria-pressed="false">Split-screen</button>
-            <button class="mode-tab" id="online-lobby" type="button" data-mode="online" aria-pressed="false">Multiplayer</button>
-          </div>
+          <div><span class="fighter-type">BATTLE MODE</span><strong id="mode-label">Adventure</strong></div>
+          <div id="mode-grid" class="mode-grid" role="group" aria-label="Choose battle mode"></div>
+          <button class="primary-button" id="start-match" type="button" aria-label="Fight">FIGHT! <span aria-hidden="true">→</span></button>
         </div>
         <div class="select-actions">
-        <p id="controls-hint">Fight three CPU rivals. Move: WASD <span>·</span> Jump: Space <span>·</span> Fight: J <span>·</span> Special: K</p>
-          <button class="primary-button" id="start-match" type="button" aria-label="Fight">FIGHT! <span aria-hidden="true">→</span></button>
+          <p id="controls-hint">Fight three CPU rivals. Move: WASD <span>·</span> Jump: Space <span>·</span> Fight: J <span>·</span> Special: K</p>
         </div>
       </section>
 
@@ -291,8 +284,8 @@
         <div class="death-planet" aria-hidden="true"></div>
         <div class="death-flash" aria-hidden="true"></div>
         <div class="death-copy">
-          <p class="eyebrow">SIGNAL LOST</p>
-          <h2>YOUR SHIP WAS DESTROYED.</h2>
+          <p class="eyebrow" id="death-eyebrow">SIGNAL LOST</p>
+          <h2 id="death-title">YOUR SHIP WAS DESTROYED.</h2>
           <ol class="death-log" aria-hidden="true">
             <li>HULL INTEGRITY ........ 0%</li>
             <li>ESCAPE POD ............ LAUNCHING</li>
@@ -432,24 +425,26 @@
             <button class="secondary-button" id="admin-boss-fight" type="button">👁 Fight Entity.exe Boss</button>
             <button class="secondary-button" id="admin-reset-unlocks" type="button">🔒 Reset Unlocks to Starters</button>
             <div class="quality-row admin-section">
-              <label><span class="fighter-type">RESOLUTION</span>
-                <select id="resolution-select" aria-label="Render resolution">
-                  <option value="540">540p (low-end GPUs)</option>
-                  <option value="720">720p</option>
-                  <option value="1080">1080p</option>
-                  <option value="1440" selected>1440p</option>
-                  <option value="2160">4K (2160p)</option>
-                </select>
-              </label>
-              <label><span class="fighter-type">FRAME RATE</span>
-                <select id="fps-select" aria-label="Frame rate limit">
-                  <option value="30">30 FPS</option>
-                  <option value="60">60 FPS</option>
-                  <option value="120" selected>120 FPS</option>
-                  <option value="144">144 FPS</option>
-                  <option value="0">Uncapped</option>
-                </select>
-              </label>
+              <div class="choice-group" data-setting="height">
+                <span class="fighter-type">RESOLUTION</span>
+                <div class="choice-buttons" role="group" aria-label="Render resolution">
+                  <button type="button" data-value="540">540p</button>
+                  <button type="button" data-value="720">720p</button>
+                  <button type="button" data-value="1080">1080p</button>
+                  <button type="button" data-value="1440">1440p</button>
+                  <button type="button" data-value="2160">4K</button>
+                </div>
+              </div>
+              <div class="choice-group" data-setting="fps">
+                <span class="fighter-type">FRAME RATE</span>
+                <div class="choice-buttons" role="group" aria-label="Frame rate limit">
+                  <button type="button" data-value="30">30</button>
+                  <button type="button" data-value="60">60</button>
+                  <button type="button" data-value="120">120</button>
+                  <button type="button" data-value="144">144</button>
+                  <button type="button" data-value="0">Uncapped</button>
+                </div>
+              </div>
             </div>
             <div class="admin-section">
               <label for="admin-difficulty">CPU Difficulty</label>

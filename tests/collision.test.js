@@ -1,7 +1,18 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { Vector3 } from "three";
-import { segmentHitsSphere, segmentSphereHitTime, segmentCrossesGate } from "../src/collision.js";
+import { segmentHitsSphere, segmentSphereHitTime, segmentCrossesGate, segmentHitsFighterHurtbox, pointInFighterHurtbox } from "../src/collision.js";
+
+test("fighter hurtbox follows the body, not a single point", () => {
+  const fighter = { x: 0, y: 0, z: 0 };
+  assert.equal(pointInFighterHurtbox({ x: 0.4, y: 0.85, z: 0 }, fighter, 0), true);
+  assert.equal(pointInFighterHurtbox({ x: 0.9, y: 0.85, z: 0 }, fighter, 0), false);
+  assert.equal(pointInFighterHurtbox({ x: 0.9, y: 0.85, z: 0 }, fighter, 0.5), true);
+  assert.equal(pointInFighterHurtbox({ x: 0, y: 2.5, z: 0 }, fighter, 0), false);
+  const time = segmentHitsFighterHurtbox(new Vector3(-5, 1.2, 0), new Vector3(5, 1.2, 0), fighter, 0.2);
+  assert.ok(time !== null && time > 0.4 && time < 0.6);
+  assert.equal(segmentHitsFighterHurtbox(new Vector3(-5, 3, 0), new Vector3(5, 3, 0), fighter, 0.2), null);
+});
 
 test("swept projectile hits a target crossed between frames", () => {
   const start = new Vector3(0, 0, 0);
